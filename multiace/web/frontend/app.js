@@ -14,7 +14,7 @@ const safeStore = {
   setItem(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} },
   removeItem(k) { try { window.localStorage.removeItem(k); } catch (e) {} },
 };
-createApp({
+const __maApp = createApp({
   setup() {
     // Bowden-path calibration tab (physicsG, #168).
     const CALIBRATION_TAB = true;
@@ -4567,9 +4567,9 @@ createApp({
       if (picker.vendor) args.BRAND = picker.vendor;
       // Anycubic layout carries the sub-type in its type string; UID_SKU
       // decides whether the card UID or the spool's own sku is written.
+      if (picker.subtype && picker.subtype !== "Basic")
+        args.SUBTYPE = picker.subtype;
       if (fmt === "anycubic") {
-        if (picker.subtype && picker.subtype !== "Basic")
-          args.SUBTYPE = picker.subtype;
         args.UID_SKU = tagWriteUidSku() ? 1 : 0;
       }
       await spoolMacro("ACE_TAG_WRITE", args);
@@ -5821,6 +5821,7 @@ createApp({
     });
     function tagFormatLabel(f) {
       if (!f) return "";
+      if (f === "bambu") return "Bambu Lab";
       const key = "ui.common.tag_fmt_" + String(f);
       const v = t(key);
       return (v && v !== key) ? v : String(f);
@@ -11153,4 +11154,6 @@ createApp({
       startInboxPreflight, dismissInbox, inboxCanStart,
     };
   },
-}).mount("#app");
+});
+__maApp.config.globalProperties.$ma = window.$ma;
+window.maBoot(__maApp.mount("#app"));

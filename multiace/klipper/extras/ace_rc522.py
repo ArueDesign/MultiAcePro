@@ -137,9 +137,36 @@ REG_BITFRAMING = 0x0D
 REG_TXMODE = 0x12
 REG_RXMODE = 0x13
 PCD_TRANSCEIVE = 0x0C
+# Registers and commands for the MIFARE read (_read_bambu)
+REG_COMMAND = 0x01
+REG_STATUS2 = 0x08
+REG_TXCONTROL = 0x14
+PCD_IDLE = 0x00
+PCD_MFAUTHENT = 0x0E
+MF_CRYPTO1_ON = 0x08     # Status2: set by a successful authentication
+RF_ON = 0x03             # TxControl: both antenna drivers
+MF_OP_TIMEOUT = 0.5      # s per op; the rest of the reader waits REQ_TIMEOUT
+MF_BUDGET_S = 20.0       # all attempts of one card together, moves included
+MF_TRIES = 3             # each further try sits CENTER_MM deeper
+# {sector: blocks}: everything multiACE can store. Sector 3 (production
+# date, length) is read only for DUMP=1.
+BAMBU_BLOCKS = ((0, (1, 2)), (1, (4, 5)))
+BAMBU_DUMP_BLOCKS = ((3, (12, 14)),)
 RC_MAX_MM_STAGE2 = None   # follow the caller's max_mm
 # op 6 select status meaning
 SELECT_OK = 0
+
+
+class _MfError(Exception):
+    """One try of the MIFARE read failed (no card, wrong key, lost reply)."""
+
+
+class _MfLost(_MfError):
+    """The unit did not answer - says nothing about where the card sits."""
+
+
+class _MfTimeout(_MfError):
+    """The time budget is used up - no further try."""
 
 
 class AceTagReader:
@@ -204,7 +231,11 @@ class AceTagReader:
     def _move(self, idx, slot, length, mode, respond, speed=PARK_SPEED):
         """One fixed-length FEED_OR_ROLLBACK (mode 1 = rollback, 0 = feed)
         with the FORBIDDEN retry ladder. Returns True when accepted.
-        The move self-completes (fixed length), no stop needed."""
+        The move self-completes (fixed length), no stop needed. A negative
+        length is the same distance the other way (a net sum can end below
+        zero; on the wire it would become a large positive number)."""
+        if length < 0:
+            length, mode = -length, 0 if mode else 1
         if int(length) > MOVE_MAX_MM:
             respond('rc522: refusing a %d-unit %s - above the %d-unit '
                     'safety cap (corrupted depth accounting?)'
@@ -466,6 +497,38 @@ class AceTagReader:
         return bytes(data)
 
     @staticmethod
+    def _join_subtype(material, subtype):
+        """'PLA' + 'Matte' -> 'PLA Matte' (ace.py splits it again); a
+        material that already names the sub-type stays as it is."""
+        material = (material or '').strip()
+        subtype = str(subtype or '').strip()
+        if not material or not subtype or (
+                ' %s ' % subtype.lower() in ' %s ' % material.lower()):
+            return material
+        return '%s %s' % (material, subtype)
+
+    @staticmethod
+    def _ndef_last_page(head, last=39):
+        """Last page of the NDEF message whose first bytes (from page 4) are
+        `head`; `last` when there is none. Capped at the NTAG215 user area."""
+        i = 0
+        while i + 1 < len(head):
+            if head[i] == 0x00:
+                i += 1
+            elif head[i] in (0x01, 0x02):
+                i += 2 + head[i + 1]
+            elif head[i] == 0x03:
+                ln, off = head[i + 1], 2
+                if ln == 0xFF:
+                    if i + 3 >= len(head):
+                        return last
+                    ln, off = (head[i + 2] << 8) | head[i + 3], 4
+                return min(129, 4 + (i + off + ln - 1) // 4)
+            else:
+                return last
+        return last
+
+    @staticmethod
     def _openspool_decode(data):
         """Parse an OpenSpool NDEF tag (openspool.io): NDEF-message TLV
         (0x03) -> MIME record 'application/json' -> JSON with type /
@@ -508,7 +571,8 @@ class AceTagReader:
             if str(j.get('protocol', '')).lower() != 'openspool':
                 return None
             return {
-                'material': (j.get('type') or '').strip(),
+                'material': AceTagReader._join_subtype(
+                    j.get('type'), j.get('subtype')),
                 'color': (j.get('color_hex') or '').lstrip('#').upper()[:6],
                 'vendor': (j.get('brand') or '').strip(),
                 'min_temp': j.get('min_temp'),
@@ -519,7 +583,8 @@ class AceTagReader:
 
     @staticmethod
     def _openspool_encode(material, color_hex, brand='',
-                          min_temp='', max_temp='', version='1.0'):
+                          min_temp='', max_temp='', version='1.0',
+                          subtype=''):
         """Inverse of _openspool_decode: build the NDEF-message TLV bytes
         for an OpenSpool tag. Byte-identical structure to a real tag, padded to a 4-byte page boundary. Compact JSON
         (no spaces) to keep it inside NTAG213's 144-byte user area."""
@@ -527,6 +592,10 @@ class AceTagReader:
                "type": material or '',
                "color_hex": (color_hex or '').lstrip('#').upper()[:6],
                "brand": brand or ''}
+        # Its own field, as the U1's OpenRFID reader expects it.
+        if AceTagReader._join_subtype(material, subtype) != (
+                material or '').strip():
+            obj["subtype"] = subtype.strip()
         if str(min_temp or ''):
             obj["min_temp"] = str(min_temp)
         if str(max_temp or ''):
@@ -743,6 +812,25 @@ class AceTagReader:
             detail = (uid1 or '?', uid2 or '?', sel)
         return '', detail
 
+    def _field_uid(self, idx, slot):
+        """UID of the card in the field: our tunnel's stable read, else the
+        firmware's. A MIFARE (Bambu Lab) gives our tunnel no page 0, so by
+        _rc_stable_uid alone it looks 'unreadable' and cannot be told from
+        the neighbour's. The identify leaves that card HALTed; _halted_uid
+        makes the presence checks ask for it by its UID. Returns what
+        _rc_stable_uid returns."""
+        self._halted_uid = ''
+        uid, detail = self._rc_stable_uid(idx, slot)
+        if uid:
+            return uid, detail
+        res = self._identify(idx, slot)
+        if self._answered(res) and self._is_uid_read(res):
+            sent = self._sentinel_uid(res)
+            if self._is_single_uid(sent):
+                self._halted_uid = sent
+                return sent, None
+        return '', detail
+
     @staticmethod
     def uid_from_page0(data):
         """The 7-byte NTAG UID from a 16-byte page-0..3 read, hex, or ''.
@@ -835,7 +923,7 @@ class AceTagReader:
                 # attribution as the insert sweep: known neighbour UID or
                 # rotation test, a neighbour's card is rotated OUT of the
                 # field; only an immovable neighbour stays a UID blocker.
-                uid_a, _bd = self._rc_stable_uid(idx, slot)
+                uid_a, _bd = self._field_uid(idx, slot)
                 verdict = None
                 if not uid_a:
                     if not self._clear_neighbour(idx, slot, respond):
@@ -847,7 +935,7 @@ class AceTagReader:
                                 % ace._disp(neighbour))
                         return
                     if self._rc_select(idx, slot):
-                        uid_a, _bd = self._rc_stable_uid(idx, slot)
+                        uid_a, _bd = self._field_uid(idx, slot)
                         verdict = 'ours' if uid_a else None
                 else:
                     n_uid = self._known_neighbour_uid(idx, slot)
@@ -868,12 +956,17 @@ class AceTagReader:
                 if verdict == 'ours':
                     respond('rc522: card %s is this slot\'s tag - reading '
                             'it' % uid_a)
+                    self._halted_uid = ''
                     rolled += self._read_card(idx, slot, respond)
                     return
                 if verdict == 'neighbour':
                     if self._clear_neighbour(idx, slot, respond):
                         respond('rc522: searching for the tag (rotating up '
                                 'to %d mm)' % max_mm)
+                    elif self._own_after_clear(idx, slot, uid_a, respond):
+                        self._halted_uid = ''
+                        rolled += self._read_card(idx, slot, respond)
+                        return
                     else:
                         blocking_uid = uid_a
                         respond('rc522: card %s is the neighbour\'s - '
@@ -882,6 +975,7 @@ class AceTagReader:
                 respond('rc522: searching for the tag (rotating up to %d '
                         'mm)' % max_mm)
             found = False
+            self._halted_uid = ''
             while rolled < max_mm and not found:
                 if not self._move(idx, slot, PARK_STEP_MM, SEARCH_MODE,
                                   respond):
@@ -895,18 +989,23 @@ class AceTagReader:
                         # Only a READABLE, DIFFERENT UID is a second card.
                         # An empty or flipped read at the field edge is the
                         # neighbour's card flickering, not a new tag.
-                        uid_now, _d = self._rc_stable_uid(idx, slot)
+                        uid_now, _d = self._field_uid(idx, slot)
+                        self._halted_uid = ''
                         if not uid_now or uid_now == blocking_uid:
                             continue         # still only the neighbour's tag
                     # CENTRE before reading (as the insert sweep does): the
                     # search stops where SELECT first answers = the field
                     # EDGE; the READ probe finds where a page comes back.
-                    rolled += self._centre_on_read(idx, slot, respond)
+                    # Not for a MIFARE card, as in the insert sweep: the
+                    # probe never succeeds on it and would end 40 units off.
+                    if not self._mifare_answers(idx, slot):
+                        rolled += self._centre_on_read(idx, slot, respond)
                     if blocking_uid:
                         # Re-check at the centred spot: the edge read that
                         # ended the search may have been the neighbour's
                         # card after all.
-                        uid_now, _d = self._rc_stable_uid(idx, slot)
+                        uid_now, _d = self._field_uid(idx, slot)
+                        self._halted_uid = ''
                         if not uid_now or uid_now == blocking_uid:
                             respond('rc522: the card at the centred spot is '
                                     'still the neighbour\'s (%s) - searching '
@@ -936,7 +1035,7 @@ class AceTagReader:
                 # opposite of the search), returning the strand to where it
                 # started.
                 if self._move(idx, slot, rolled, RESTORE_MODE, respond):
-                    self._pause(rolled / float(PARK_SPEED) + 1.0)
+                    self._pause(abs(rolled) / float(PARK_SPEED) + 1.0)
                     respond('rc522: lane restored (%d mm)' % rolled)
                 else:
                     respond('rc522: WARNING - restore feed rejected, lane '
@@ -984,7 +1083,7 @@ class AceTagReader:
             # field so the
             # sweep runs blocker-free; only when the neighbour may not be
             # moved does the UID stay a blocker.
-            uid_a, _bd = self._rc_stable_uid(idx, slot)
+            uid_a, _bd = self._field_uid(idx, slot)
             verdict = None
             if not uid_a:
                 # Unreadable (collision / corrupted) - with a neighbour
@@ -1012,13 +1111,18 @@ class AceTagReader:
                             'spool a bit, then retry.')
                     return
                 if self._rc_select(idx, slot):
-                    uid_a, _bd = self._rc_stable_uid(idx, slot)
+                    uid_a, _bd = self._field_uid(idx, slot)
                     verdict = 'ours' if uid_a else None
             else:
                 # Registry match or unknown neighbour alike: physics decides
                 # (the registry can be stale, see write_slot).
-                verdict, lane_moved = self._whose_card(idx, slot, uid_a,
-                                                       respond)
+                n_uid = self._known_neighbour_uid(idx, slot)
+                if self._halted_uid and n_uid and n_uid != uid_a:
+                    # A Bambu Lab tag that is not the neighbour's known one.
+                    verdict, lane_moved = 'ours', False
+                else:
+                    verdict, lane_moved = self._whose_card(idx, slot, uid_a,
+                                                           respond)
                 if verdict is None:
                     return
                 if lane_moved:
@@ -1040,9 +1144,11 @@ class AceTagReader:
             if verdict == 'ours':
                 respond('rc522: card %s is this slot\'s tag - reading it'
                         % uid_a)
+                self._halted_uid = ''
                 depth += self._read_card(idx, slot, respond)
                 self._correct_to(idx, slot, net_target - depth, respond)
                 return
+        self._halted_uid = ''
         swept = 0
         found = False
         speed = PARK_SPEED
@@ -1364,7 +1470,8 @@ class AceTagReader:
                 data = self._openspool_encode(
                     ident.get('material', ''), ident.get('color', ''),
                     ident.get('vendor', ''), ident.get('min_temp', ''),
-                    ident.get('max_temp', ''))
+                    ident.get('max_temp', ''),
+                    subtype=ident.get('subtype', '') or '')
             npages = len(data) // 4
             last_user = self._rc_user_page_limit(idx, slot)
             if last_user is not None and 4 + npages - 1 > last_user:
@@ -1424,7 +1531,8 @@ class AceTagReader:
                     want_mat = '%s %s' % (want_mat, ident['subtype'].strip())
             else:
                 dec = self._openspool_decode(rb)
-                want_mat = ident.get('material')
+                want_mat = self._join_subtype(ident.get('material'),
+                                              ident.get('subtype'))
             want_col = (ident.get('color', '') or '').lstrip('#').upper()[:6]
             if (dec and dec.get('material') == want_mat
                     and (dec.get('color') or '').upper() == want_col):
@@ -1465,7 +1573,7 @@ class AceTagReader:
         finally:
             if rolled:
                 if self._move(idx, slot, rolled, RESTORE_MODE, respond):
-                    self._pause(rolled / float(PARK_SPEED) + 1.0)
+                    self._pause(abs(rolled) / float(PARK_SPEED) + 1.0)
                     respond('rc522: lane restored (%d mm)' % rolled)
                 else:
                     respond('rc522: WARNING - restore feed rejected, lane is '
@@ -1590,6 +1698,20 @@ class AceTagReader:
                                  'truncated cascade UID %s from the '
                                  'firmware sentinel, no own read possible '
                                  '(MIFARE) - partial key', idx, slot, uid)
+                rec, fed = self._read_bambu(idx, slot, uid, respond)
+                moved += fed
+                if rec is not None:
+                    respond('rc522: Bambu Lab tag: %s #%02X%02X%02X, %d g '
+                            'spool (card UID %s)'
+                            % ((rec['type'],) + tuple(rec['color'])
+                               + (rec['weight_g'], uid)))
+                    self._note_fmt(idx, slot, 'bambu')
+                    self._note_uid(idx, slot, uid)
+                    # Binds by the UID (sku = UID, as every other tag
+                    # without an article code of its own).
+                    ace._v2_store_filament_read(
+                        idx, slot, dict(rec, sku=uid), uid=uid, fmt='bambu')
+                    return moved
                 respond('rc522: card UID %s (MIFARE, no readable pages)'
                         % (uid or '?'))
                 self._forget_identity(idx, slot, uid)
@@ -1601,6 +1723,8 @@ class AceTagReader:
             if (res.get('type') or '').strip():
                 _nat = getattr(ace, '_native_tag_format',
                                lambda _s: '')(res.get('sku'))
+                if _nat == 'openspool':
+                    res = self._openspool_full(idx, slot, uid, res, respond)
                 respond('rc522: %s tag: %s %s (sku %s, UID %s)'
                         % (_nat or 'anycubic',
                            res.get('type', ''), res.get('brand', ''),
@@ -1959,10 +2083,230 @@ class AceTagReader:
         """Read the NTAG user pages of a present foreign card and decode
         OpenSpool. Logs the raw pages when DUMP is on (schema work).
         Returns the identity dict or None (not OpenSpool / MIFARE / empty)."""
-        pages = self._rc_read_userdata(
-            idx, slot,
-            respond=(respond if (self._dump or self._debug) else None))
-        return self._openspool_decode(pages)
+        log = respond if (self._dump or self._debug) else None
+        head = self._rc_read_userdata(idx, slot, respond=log, last=7)
+        last = self._ndef_last_page(head)
+        if last <= 7:
+            return self._openspool_decode(head)
+        return self._openspool_decode(head + self._rc_read_userdata(
+            idx, slot, respond=log, first=8, last=last))
+
+    def _openspool_full(self, idx, slot, uid, res, respond):
+        """The ACE2-Open firmware decodes an OpenSpool tag itself but passes
+        on neither the brand nor the sub-type: read the same card's pages
+        here and complete `res`. Any failure returns `res` unchanged."""
+        try:
+            if not uid:
+                return res
+            self._mf_tx = None
+            self._mf_deadline = self.ace.reactor.monotonic() + 3.0
+            try:
+                self._mf_wake(idx, slot)     # HALTed by the identify
+            finally:
+                self._mf_cleanup(idx, slot)
+            if self._rc_read_uid(idx, slot) != uid:
+                return res
+            own = self._read_openspool(idx, slot, respond)
+            if own and own.get('material'):
+                res = dict(res, type=own['material'],
+                           brand=own.get('vendor') or res.get('brand', ''))
+        except Exception as e:
+            logging.info('[multiACE] [rc522] MMU %d slot %d: OpenSpool brand '
+                         'and sub-type not read (%s)', idx, slot, e)
+        return res
+
+    # -- Bambu Lab (MIFARE Classic, host-side authentication) -------------
+    #
+    # The firmware's own Bambu decode only delivers the UID reliably (a
+    # failed read answers "PLA Basic", a good one has a wrong colour), so
+    # the blocks are read here: field restart, SELECT, MFAuthent with the
+    # UID-derived key, plain READs (the RC522 decrypts). Read-only. Every
+    # failure returns None and the caller keeps the UID-only path.
+
+    def _mifare_answers(self, idx, slot):
+        """Is the card in the field a MIFARE (no pages, 4-byte UID)?"""
+        if self._rc_stable_uid(idx, slot)[0]:
+            return False
+        res = self._identify(idx, slot)
+        return (self._answered(res) and self._is_uid_read(res)
+                and self._is_single_uid(self._sentinel_uid(res)))
+
+    def _mf_op(self, idx, slot, op, a1=0, a2=0):
+        """_rc for the MIFARE read: short timeout, inside the budget, and a
+        lost reply raises instead of returning None."""
+        packed = (RC_BIT31 | ((1 if slot >= 2 else 0) << 24)
+                  | ((op & 0xFF) << 16) | ((a1 & 0x3F) << 8) | (a2 & 0xFF))
+        for _ in range(2 if op in RC_IDEMPOTENT_OPS else 1):
+            if self.ace.reactor.monotonic() > self._mf_deadline:
+                raise _MfTimeout('time budget used up')
+            resp = self._req(idx, 'filament_identify', {'index': packed},
+                             timeout=MF_OP_TIMEOUT)
+            res = resp.get('result') if isinstance(resp, dict) else None
+            if isinstance(res, dict):
+                try:
+                    return int(res.get('code', 0)) & 0xFF
+                except (TypeError, ValueError):
+                    pass
+        raise _MfLost('no reply to op %d' % op)
+
+    def _mf_wake(self, idx, slot):
+        """Restart the RF field and SELECT. The firmware identify leaves the
+        card HALTed (it ignores the REQA of op 6); without a field every
+        card forgets its state and answers again."""
+        def op(*a):
+            return self._mf_op(idx, slot, *a)
+        op(1, REG_STATUS2, op(0, REG_STATUS2) & ~MF_CRYPTO1_ON & 0xFF)
+        tx = op(0, REG_TXCONTROL)
+        if tx & RF_ON:
+            self._mf_tx = tx             # _mf_cleanup restores it
+            op(1, REG_TXCONTROL, tx & ~RF_ON & 0xFF)
+            self._pause(0.01)
+            op(1, REG_TXCONTROL, tx)
+            if op(0, REG_TXCONTROL) != tx:
+                raise _MfError('the field did not come back')
+            self._mf_tx = None
+            self._pause(0.01)
+        if op(6) != SELECT_OK and op(6) != SELECT_OK:
+            raise _MfError('no card answers')
+        for reg in (REG_TXMODE, REG_RXMODE):
+            op(1, reg, op(0, reg) | 0x80)
+        op(1, REG_BITFRAMING, 0)
+
+    def _mf_send(self, idx, slot, frame, command):
+        for i, b in enumerate(bytearray(frame)):
+            self._mf_op(idx, slot, 2, i, b)
+        self._mf_op(idx, slot, 3, len(frame), command)
+
+    def _mf_session(self, idx, slot, uid, key_for, plan):
+        """One pass over `plan`; returns {block: 16 bytes}. A card with
+        another UID (the neighbour's) cannot pass the authentication: the
+        key and the frame both come from `uid`."""
+        blocks = {}
+        self._mf_wake(idx, slot)
+        for sector, wanted in plan:
+            self._mf_send(idx, slot,
+                          bytes(bytearray([0x60, sector * 4]))
+                          + key_for(uid, sector) + uid, PCD_MFAUTHENT)
+            if not self._mf_op(idx, slot, 0, REG_STATUS2) & MF_CRYPTO1_ON:
+                raise _MfError('sector %d: key refused or card out of '
+                               'range' % sector)
+            for blk in wanted:
+                self._mf_send(idx, slot, bytes(bytearray([0x30, blk])),
+                              PCD_TRANSCEIVE)
+                bits = self._mf_op(idx, slot, 5)
+                if bits != 0x80:
+                    raise _MfError('block %d: %d of 128 bits' % (blk, bits))
+                blocks[blk] = bytes(bytearray(
+                    self._mf_op(idx, slot, 4, i) for i in range(16)))
+        return blocks
+
+    def _mf_cleanup(self, idx, slot):
+        """Always runs: Crypto1 off (else the reader encrypts every later
+        frame and no other tag reads), field on. Own small budget."""
+        self._mf_deadline = self.ace.reactor.monotonic() + 3.0
+        for _ in range(3):
+            try:
+                if self._mf_tx is not None:
+                    self._mf_op(idx, slot, 1, REG_TXCONTROL, self._mf_tx)
+                    if self._mf_op(idx, slot, 0,
+                                   REG_TXCONTROL) != self._mf_tx:
+                        continue
+                    self._mf_tx = None
+                self._mf_op(idx, slot, 1, REG_COMMAND, PCD_IDLE)
+                s2 = self._mf_op(idx, slot, 0, REG_STATUS2)
+                if not s2 & MF_CRYPTO1_ON:
+                    return True
+                self._mf_op(idx, slot, 1, REG_STATUS2,
+                            s2 & ~MF_CRYPTO1_ON & 0xFF)
+                if not (self._mf_op(idx, slot, 0, REG_STATUS2)
+                        & MF_CRYPTO1_ON):
+                    return True
+            except _MfTimeout:
+                break
+            except _MfError:
+                continue
+        logging.info('[multiACE] [rc522] MMU %d slot %d: reader not '
+                     'confirmed clean after the MIFARE read', idx, slot)
+        return False
+
+    @staticmethod
+    def _bambu_plausible(blocks):
+        """The filament diameter (float in block 5) and the material text
+        are what they are on every Bambu tag."""
+        import struct
+        dia = struct.unpack_from('<f', blocks[5], 8)[0]
+        text = blocks[2].split(b'\0', 1)[0] + blocks[4].split(b'\0', 1)[0]
+        return 1.5 < dia < 3.1 and all(32 <= c < 127 for c in bytearray(text))
+
+    def _read_bambu(self, idx, slot, uid, respond):
+        """Material, sub-type, colour and weight of the Bambu Lab card `uid`
+        in the field. Returns (record or None, units the lane was fed
+        forward). Never raises."""
+        moved = 0
+        ace = self.ace
+        try:
+            if (not self._is_single_uid(uid)
+                    or not ace._cap(idx, 'rc522_tunnel')):
+                return None, 0
+            from .ace_protocol_ace2k import _Bambu
+        except Exception as e:
+            logging.info('[multiACE] [rc522] Bambu read not available: %s', e)
+            return None, 0
+        raw = bytes(bytearray.fromhex(uid))
+        plan = BAMBU_BLOCKS + (BAMBU_DUMP_BLOCKS if self._dump else ())
+        t0 = ace.reactor.monotonic()
+        deadline = t0 + MF_BUDGET_S
+        why = ''
+        deeper = False
+        for attempt in range(MF_TRIES):
+            try:
+                if deeper:
+                    # Weak field at the spot where the sweep stopped: a bit
+                    # deeper (forward only, a rollback could unload).
+                    if (ace.reactor.monotonic() + 3.0 > deadline
+                            or not self._move(idx, slot, CENTER_MM,
+                                              SEARCH_MODE, respond)):
+                        break
+                    moved += CENTER_MM
+                    self._pause(CENTER_MM / float(PARK_SPEED) + 0.5)
+                blocks = None
+                self._mf_tx = None
+                self._mf_deadline = deadline
+                try:
+                    blocks = self._mf_session(idx, slot, raw, _Bambu.key_for,
+                                              plan)
+                finally:
+                    self._mf_cleanup(idx, slot)
+                if self._dump:
+                    for blk in sorted(blocks):
+                        respond('rc522: block %d %s'
+                                % (blk, blocks[blk].hex()))
+                rec = (_Bambu.decode(blocks) if self._bambu_plausible(blocks)
+                       else None)
+                if rec and rec.get('type'):
+                    logging.info('[multiACE] [rc522] MMU %d slot %d: Bambu '
+                                 'tag %s read in %.1f s, try %d', idx, slot,
+                                 uid, ace.reactor.monotonic() - t0,
+                                 attempt + 1)
+                    return rec, moved
+                why = 'not a Bambu Lab record'
+                break
+            except _MfTimeout as e:
+                why = str(e)
+                break
+            except _MfError as e:
+                why = str(e)
+                deeper = not isinstance(e, _MfLost)
+            except Exception as e:
+                why = 'error: %s' % e
+                logging.exception('[multiACE] [rc522] Bambu read')
+                break
+            if respond and self._debug:
+                respond('rc522[dbg] Bambu try %d: %s' % (attempt + 1, why))
+        logging.info('[multiACE] [rc522] MMU %d slot %d: card %s kept '
+                     'UID-only (%s, %.1f s)', idx, slot, uid, why,
+                     ace.reactor.monotonic() - t0)
+        return None, moved
 
     def _finish_present(self, idx, slot, uid, os, respond):
         """A foreign card was SELECTed (stage 2). With OpenSpool data decoded

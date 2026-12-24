@@ -589,6 +589,28 @@ def _rgb(hex6):
         return [0, 0, 0]
 
 
+def _bambu_type(material, name):
+    """_type_with_name for the Bambu names it does not fit: the tag's
+    material is a short code there ('PA-GF' for PA6-GF, 'TPU-AMS'). Every
+    name starts with the base material ace.py knows, never another one:
+    PET-CF, PPS-CF and PPA-CF stay what they are."""
+    name = (name or '').strip()
+    up = name.upper()
+    known = {'PA6-GF': 'PA6-GF', 'PA6-CF': 'PA6-CF', 'PAHT-CF': 'PA-CF PAHT',
+             'ASA AERO': 'ASA Aero', 'ASA-AERO': 'ASA Aero',
+             'TPU FOR AMS': 'TPU AMS'}.get(up)
+    if known:
+        return known
+    if up.startswith('SUPPORT FOR '):
+        base = up[len('SUPPORT FOR '):].replace('/', ' ').split()
+        if base:
+            return '%s Support' % base[0]
+    material = (material or '').strip()
+    if material.upper().endswith('-S'):          # 'PLA-S', 'PA-S': support
+        return _type_with_name(material[:-2], name or 'Support')
+    return _type_with_name(material, name)
+
+
 class _Bambu(object):
     """Bambu Lab: keys A from HKDF-SHA256 over the first four UID bytes.
     Blocks 1-2 variant and material, 4-6 name, colour, weight and
@@ -610,8 +632,10 @@ class _Bambu(object):
         if not (material or name):
             return None
         return {'fmt': 'bambu', 'brand': 'Bambu Lab',
-                'type': _type_with_name(material, name),
-                'color': list(bytearray(b[5][0:3])),
+                'type': _bambu_type(material, name),
+                # 00000000 = clear filament, not black
+                'color': (list(bytearray(b[5][0:3])) if any(b[5][0:4])
+                          else [0xF0, 0xF0, 0xF0]),
                 'weight_g': _u16(b[5], 4),
                 'article': _cstr(b[1], 8, 8)}
 

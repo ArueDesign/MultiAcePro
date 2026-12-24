@@ -1,0 +1,126 @@
+--- a/klipper/extras/ace.py
++++ b/klipper/extras/ace.py
+@@ -5959,12 +5959,17 @@
+                          'running - re-insert ignored' % (idx, slot))
+             return
+         self._insert_read_running.add(key)
++        loaded = False
+         try:
+-            self._insert_uid_read(idx, slot, depth)
++            loaded = self._insert_on_loaded_lane(idx, slot, depth)
++            if not loaded:
++                self._insert_uid_read(idx, slot, depth)
+         except Exception:
+             logging.exception('[multiACE] [insert-read]')
+         finally:
+             self._insert_read_running.discard(key)
++        if loaded:
++            return
+         try:
+             self._pre_load(slot)
+         except Exception:
+@@ -5980,11 +5985,54 @@
+             return
+         self._insert_read_running.add(key)
+         try:
+-            self._insert_uid_read(idx, slot, depth)
++            if not self._insert_on_loaded_lane(idx, slot, depth):
++                self._insert_uid_read(idx, slot, depth)
+         except Exception:
+             logging.exception('[multiACE] [insert-read] (non-active)')
+         finally:
+             self._insert_read_running.discard(key)
++
++    def _insert_on_loaded_lane(self, idx, slot, depth='auto'):
++        """True when the lane's filament sits in a toolhead (or is staged
++        for one): such an 'insert' is a presence blip, not a new spool, and
++        the sweep would pull the strand out of a cold head. The unit's own
++        pull-in is stopped, nothing else moves. A head whose sensor reads
++        clear (spool ran out, new one inserted) is not in the way; a sensor
++        that cannot be read counts as loaded."""
++        why = None
++        for head in self._get_heads_for_ace_slot(idx, slot):
++            try:
++                sensor = self.printer.lookup_object(
++                    'filament_motion_sensor e%d_filament' % head, None)
++                clear = (sensor is not None and not
++                         sensor.get_status(0)['filament_detected'])
++            except Exception:
++                clear = False
++            if not clear:
++                why = 'filament is in head %d' % self._disp(head)
++                break
++        if why is None and self._lane_in_use(idx, slot) == 'slot is bg-staged':
++            why = 'slot is bg-staged'
++        if why is None:
++            return False
++        logging.info('[multiACE] [insert-read] MMU %d slot %d reported an '
++                     'insert but %s - no read, no pre-load' % (idx, slot, why))
++        if depth == 'auto' and not self._cap(idx, 'host_tag_session'):
++            self._insert_verified_abort(idx, slot)
++        return True
++
++    def _lane_in_use(self, idx, slot):
++        """Why a tag op must not move this lane, or None."""
++        why = self._insert_queue_stale_reason(idx, slot)
++        return None if why == 'slot is empty again' else why
++
++    def _refuse_loaded_lane(self, gcmd, idx, slot):
++        why = self._lane_in_use(idx, slot)
++        if why:
++            raise self._ace_error(gcmd, 'MMU %d slot %d: %s - unload it '
++                                  'first (the tag search moves the lane)'
++                                  % (self._disp(idx), self._disp(slot), why),
++                                  code=200)
+ 
+     def _insert_uid_read(self, idx, slot, depth='auto'):
+         """The C insert read (greenlet): verified abort of the firmware
+@@ -17932,6 +17980,7 @@
+             raise self._ace_error(gcmd, 'MMU %d slot %d is empty - nothing '
+                                   'to rotate' % (self._disp(ace_idx),
+                                                  self._disp(slot)), code=200)
++        self._refuse_loaded_lane(gcmd, ace_idx, slot)
+         if self._v2_any_slot_active(ace_idx):
+             raise self._ace_error(gcmd, 'MMU %d is busy (a slot is moving) '
+                                   '- try again when it is idle'
+@@ -18552,6 +18601,7 @@
+             raise self._ace_error(gcmd, 'MMU %d slot %d is empty - nothing '
+                                   'to rotate' % (self._disp(ace_idx),
+                                                  self._disp(slot)), code=200)
++        self._refuse_loaded_lane(gcmd, ace_idx, slot)
+         if self._v2_any_slot_active(ace_idx):
+             raise self._ace_error(gcmd, 'MMU %d is busy (a slot is moving)'
+                                   % self._disp(ace_idx), code=200)
+--- a/klipper/extras/ace_rc522.py
++++ b/klipper/extras/ace_rc522.py
+@@ -231,7 +231,11 @@
+     def _move(self, idx, slot, length, mode, respond, speed=PARK_SPEED):
+         """One fixed-length FEED_OR_ROLLBACK (mode 1 = rollback, 0 = feed)
+         with the FORBIDDEN retry ladder. Returns True when accepted.
+-        The move self-completes (fixed length), no stop needed."""
++        The move self-completes (fixed length), no stop needed. A negative
++        length is the same distance the other way (a net sum can end below
++        zero; on the wire it would become a large positive number)."""
++        if length < 0:
++            length, mode = -length, 0 if mode else 1
+         if int(length) > MOVE_MAX_MM:
+             respond('rc522: refusing a %d-unit %s - above the %d-unit '
+                     'safety cap (corrupted depth accounting?)'
+@@ -1004,7 +1008,7 @@
+                 # opposite of the search), returning the strand to where it
+                 # started.
+                 if self._move(idx, slot, rolled, RESTORE_MODE, respond):
+-                    self._pause(rolled / float(PARK_SPEED) + 1.0)
++                    self._pause(abs(rolled) / float(PARK_SPEED) + 1.0)
+                     respond('rc522: lane restored (%d mm)' % rolled)
+                 else:
+                     respond('rc522: WARNING - restore feed rejected, lane '
+@@ -1535,7 +1539,7 @@
+         finally:
+             if rolled:
+                 if self._move(idx, slot, rolled, RESTORE_MODE, respond):
+-                    self._pause(rolled / float(PARK_SPEED) + 1.0)
++                    self._pause(abs(rolled) / float(PARK_SPEED) + 1.0)
+                     respond('rc522: lane restored (%d mm)' % rolled)
+                 else:
+                     respond('rc522: WARNING - restore feed rejected, lane is '

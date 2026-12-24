@@ -5959,12 +5959,17 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                          'running - re-insert ignored' % (idx, slot))
             return
         self._insert_read_running.add(key)
+        loaded = False
         try:
-            self._insert_uid_read(idx, slot, depth)
+            loaded = self._insert_on_loaded_lane(idx, slot, depth)
+            if not loaded:
+                self._insert_uid_read(idx, slot, depth)
         except Exception:
             logging.exception('[multiACE] [insert-read]')
         finally:
             self._insert_read_running.discard(key)
+        if loaded:
+            return
         try:
             self._pre_load(slot)
         except Exception:
@@ -5980,11 +5985,54 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             return
         self._insert_read_running.add(key)
         try:
-            self._insert_uid_read(idx, slot, depth)
+            if not self._insert_on_loaded_lane(idx, slot, depth):
+                self._insert_uid_read(idx, slot, depth)
         except Exception:
             logging.exception('[multiACE] [insert-read] (non-active)')
         finally:
             self._insert_read_running.discard(key)
+
+    def _insert_on_loaded_lane(self, idx, slot, depth='auto'):
+        """True when the lane's filament sits in a toolhead (or is staged
+        for one): such an 'insert' is a presence blip, not a new spool, and
+        the sweep would pull the strand out of a cold head. The unit's own
+        pull-in is stopped, nothing else moves. A head whose sensor reads
+        clear (spool ran out, new one inserted) is not in the way; a sensor
+        that cannot be read counts as loaded."""
+        why = None
+        for head in self._get_heads_for_ace_slot(idx, slot):
+            try:
+                sensor = self.printer.lookup_object(
+                    'filament_motion_sensor e%d_filament' % head, None)
+                clear = (sensor is not None and not
+                         sensor.get_status(0)['filament_detected'])
+            except Exception:
+                clear = False
+            if not clear:
+                why = 'filament is in head %d' % self._disp(head)
+                break
+        if why is None and self._lane_in_use(idx, slot) == 'slot is bg-staged':
+            why = 'slot is bg-staged'
+        if why is None:
+            return False
+        logging.info('[multiACE] [insert-read] MMU %d slot %d reported an '
+                     'insert but %s - no read, no pre-load' % (idx, slot, why))
+        if depth == 'auto' and not self._cap(idx, 'host_tag_session'):
+            self._insert_verified_abort(idx, slot)
+        return True
+
+    def _lane_in_use(self, idx, slot):
+        """Why a tag op must not move this lane, or None."""
+        why = self._insert_queue_stale_reason(idx, slot)
+        return None if why == 'slot is empty again' else why
+
+    def _refuse_loaded_lane(self, gcmd, idx, slot):
+        why = self._lane_in_use(idx, slot)
+        if why:
+            raise self._ace_error(gcmd, 'MMU %d slot %d: %s - unload it '
+                                  'first (the tag search moves the lane)'
+                                  % (self._disp(idx), self._disp(slot), why),
+                                  code=200)
 
     def _insert_uid_read(self, idx, slot, depth='auto'):
         """The C insert read (greenlet): verified abort of the firmware
@@ -10081,6 +10129,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                         slot['uid'] = cached['uid']
                     if cached.get('fmt'):
                         slot['tag_format'] = cached['fmt']
+                    if cached.get('weight_g'):
+                        slot['tag_weight_g'] = cached['weight_g']
                     # From the bound spool, when the tag itself carried none.
                     if cached.get('subtype'):
                         slot['subtype'] = cached['subtype']
@@ -10459,6 +10509,10 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         }
         if uid:
             info['uid'] = uid
+        # Filament on the FULL spool as the tag states it (Bambu Lab) - not
+        # what is left on this one.
+        if res.get('weight_g'):
+            info['weight_g'] = int(res['weight_g'])
         # Tag format for the web (anycubic / openspool / mifare / unknown):
         # a device-coupled cmd13 read is always the Anycubic layout.
         info['fmt'] = fmt or ('' if host else 'anycubic')
@@ -10525,6 +10579,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 if host:
                     self._persist_tag_reads()
                 return
+            if _suid and not uid and len(_suid) == 8:
+                self._v2_store_uid_only(idx, slot, _suid, ftype, host)
+                return
             if _suid:
                 logging.info(
                     '[multiACE] [tag-data] MMU %d slot %d: firmware UID '
@@ -10586,6 +10643,39 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         self._v2_filament_info_per_ace.setdefault(idx, {})[slot] = info
         if host:
             self._persist_tag_reads()
+
+    def _v2_store_uid_only(self, idx, slot, uid, ftype, host):
+        """A Bambu Lab card as the ACE2-Open firmware reads it: only the UID
+        counts. The type is "PLA Basic" when its read failed and the colour
+        comes from the wrong bytes, so neither is taken; the UID registers
+        and binds, and the slot then shows its spool's data. The full
+        record comes from the host read (ace_rc522._read_bambu)."""
+        reg = getattr(self, '_rc_last_uid', None)
+        if reg is None:
+            reg = self._rc_last_uid = {}
+        regf = getattr(self, '_rc_last_fmt', None)
+        if regf is None:
+            regf = self._rc_last_fmt = {}
+        # Asked again after _V2_FILAMENT_INFO_EMPTY_TTL, not every second.
+        self._v2_filament_info_empty.setdefault(idx, {})[slot] = (
+            time.monotonic())
+        pending = self._rescan_bind_pending.get(idx)
+        # Shared antenna: the neighbour's parked card answers here too.
+        if reg.get((idx, slot ^ 1)) != uid:
+            if reg.get((idx, slot)) != uid:
+                logging.info(
+                    '[multiACE] [tag-data] MMU %d slot %d: firmware read of '
+                    'card %s - UID only, its %r is not taken',
+                    self._raw(idx), self._raw(slot), uid, ftype)
+            reg[(idx, slot)] = uid
+            regf[(idx, slot)] = 'mifare'
+            self._spool_bind_by_tag(idx, slot, uid)
+            if host:
+                self._persist_tag_reads()
+        if pending is not None:
+            pending.discard(slot)
+            if not pending:
+                self._rescan_flush_binds(idx)
 
     VARS_TAG_READS = 'ace__tag_reads'
 
@@ -10673,7 +10763,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                         continue
                     ent = {k: info[k] for k in ('type', 'color', 'brand',
                                                 'sku', 'subtype', 'uid',
-                                                'fmt')
+                                                'fmt', 'weight_g')
                            if k in info}
                     out['%d_%d' % (int(idx), int(slot))] = ent
             # UID-only reads (no identity, registry only) survive too.
@@ -10731,6 +10821,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     'host': True,
                     'fmt': ent.get('fmt', ''),
                 }
+                if ent.get('weight_g'):
+                    info['weight_g'] = ent['weight_g']
                 if ent.get('uid'):
                     info['uid'] = ent['uid']
                     reg = getattr(self, '_rc_last_uid', None)
@@ -17888,6 +17980,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             raise self._ace_error(gcmd, 'MMU %d slot %d is empty - nothing '
                                   'to rotate' % (self._disp(ace_idx),
                                                  self._disp(slot)), code=200)
+        self._refuse_loaded_lane(gcmd, ace_idx, slot)
         if self._v2_any_slot_active(ace_idx):
             raise self._ace_error(gcmd, 'MMU %d is busy (a slot is moving) '
                                   '- try again when it is idle'
@@ -18099,6 +18192,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             color = list(rec.get('color') or [0, 0, 0])
             res = {'type': rec['type'], 'color': color,
                    'brand': rec.get('brand', '') or '',
+                   'weight_g': rec.get('weight_g', 0),
                    # An Anycubic tag carries its own code; every other
                    # format binds by the card UID (as the ACE2-Open read).
                    'sku': (rec.get('sku') or '') if fmt == 'anycubic'
@@ -18507,6 +18601,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             raise self._ace_error(gcmd, 'MMU %d slot %d is empty - nothing '
                                   'to rotate' % (self._disp(ace_idx),
                                                  self._disp(slot)), code=200)
+        self._refuse_loaded_lane(gcmd, ace_idx, slot)
         if self._v2_any_slot_active(ace_idx):
             raise self._ace_error(gcmd, 'MMU %d is busy (a slot is moving)'
                                   % self._disp(ace_idx), code=200)
@@ -18548,6 +18643,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         mn = gcmd.get('MINTEMP', None)
         mx = gcmd.get('MAXTEMP', None)
         sp = self.spool_for_slot(ace_idx, slot) or {}
+        if (sub is None and mat is not None and mat.strip().upper()
+                != (sp.get('material') or '').strip().upper()):
+            sub = ''      # the bound spool's sub-type is not this material's
         ident = {
             'material': (mat if mat is not None
                          else (sp.get('material') or '')).strip(),
@@ -24788,6 +24886,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     # 'spool' when the identity above comes from the
                     # bound spool because the card carries none.
                     'ident_src': s.get('ident_src', ''),
+                    # Full-spool grams from the tag, 0 = not on the tag.
+                    'tag_weight_g': s.get('tag_weight_g', 0),
                 })
             protocol = self._protocols.get(i)
             # Pushed external reading (ACE_SET_HUMIDITY): last value, age,

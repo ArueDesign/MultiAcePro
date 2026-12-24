@@ -1,0 +1,155 @@
+--- a/klipper/extras/ace.py
++++ b/klipper/extras/ace.py
+@@ -18584,6 +18584,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
+         mn = gcmd.get('MINTEMP', None)
+         mx = gcmd.get('MAXTEMP', None)
+         sp = self.spool_for_slot(ace_idx, slot) or {}
++        if (sub is None and mat is not None and mat.strip().upper()
++                != (sp.get('material') or '').strip().upper()):
++            sub = ''      # the bound spool's sub-type is not this material's
+         ident = {
+             'material': (mat if mat is not None
+                          else (sp.get('material') or '')).strip(),
+--- a/klipper/extras/ace_rc522.py
++++ b/klipper/extras/ace_rc522.py
+@@ -492,6 +492,38 @@ class AceTagReader:
+             p += 4
+         return bytes(data)
+ 
++    @staticmethod
++    def _join_subtype(material, subtype):
++        """'PLA' + 'Matte' -> 'PLA Matte' (ace.py splits it again); a
++        material that already names the sub-type stays as it is."""
++        material = (material or '').strip()
++        subtype = str(subtype or '').strip()
++        if not material or not subtype or (
++                ' %s ' % subtype.lower() in ' %s ' % material.lower()):
++            return material
++        return '%s %s' % (material, subtype)
++
++    @staticmethod
++    def _ndef_last_page(head, last=39):
++        """Last page of the NDEF message whose first bytes (from page 4) are
++        `head`; `last` when there is none. Capped at the NTAG215 user area."""
++        i = 0
++        while i + 1 < len(head):
++            if head[i] == 0x00:
++                i += 1
++            elif head[i] in (0x01, 0x02):
++                i += 2 + head[i + 1]
++            elif head[i] == 0x03:
++                ln, off = head[i + 1], 2
++                if ln == 0xFF:
++                    if i + 3 >= len(head):
++                        return last
++                    ln, off = (head[i + 2] << 8) | head[i + 3], 4
++                return min(129, 4 + (i + off + ln - 1) // 4)
++            else:
++                return last
++        return last
++
+     @staticmethod
+     def _openspool_decode(data):
+         """Parse an OpenSpool NDEF tag (openspool.io): NDEF-message TLV
+@@ -535,7 +567,8 @@ class AceTagReader:
+             if str(j.get('protocol', '')).lower() != 'openspool':
+                 return None
+             return {
+-                'material': (j.get('type') or '').strip(),
++                'material': AceTagReader._join_subtype(
++                    j.get('type'), j.get('subtype')),
+                 'color': (j.get('color_hex') or '').lstrip('#').upper()[:6],
+                 'vendor': (j.get('brand') or '').strip(),
+                 'min_temp': j.get('min_temp'),
+@@ -546,7 +579,8 @@ class AceTagReader:
+ 
+     @staticmethod
+     def _openspool_encode(material, color_hex, brand='',
+-                          min_temp='', max_temp='', version='1.0'):
++                          min_temp='', max_temp='', version='1.0',
++                          subtype=''):
+         """Inverse of _openspool_decode: build the NDEF-message TLV bytes
+         for an OpenSpool tag. Byte-identical structure to a real tag, padded to a 4-byte page boundary. Compact JSON
+         (no spaces) to keep it inside NTAG213's 144-byte user area."""
+@@ -554,6 +588,10 @@ class AceTagReader:
+                "type": material or '',
+                "color_hex": (color_hex or '').lstrip('#').upper()[:6],
+                "brand": brand or ''}
++        # Its own field, as the U1's OpenRFID reader expects it.
++        if AceTagReader._join_subtype(material, subtype) != (
++                material or '').strip():
++            obj["subtype"] = subtype.strip()
+         if str(min_temp or ''):
+             obj["min_temp"] = str(min_temp)
+         if str(max_temp or ''):
+@@ -1394,7 +1432,8 @@ class AceTagReader:
+                 data = self._openspool_encode(
+                     ident.get('material', ''), ident.get('color', ''),
+                     ident.get('vendor', ''), ident.get('min_temp', ''),
+-                    ident.get('max_temp', ''))
++                    ident.get('max_temp', ''),
++                    subtype=ident.get('subtype', '') or '')
+             npages = len(data) // 4
+             last_user = self._rc_user_page_limit(idx, slot)
+             if last_user is not None and 4 + npages - 1 > last_user:
+@@ -1454,7 +1493,8 @@ class AceTagReader:
+                     want_mat = '%s %s' % (want_mat, ident['subtype'].strip())
+             else:
+                 dec = self._openspool_decode(rb)
+-                want_mat = ident.get('material')
++                want_mat = self._join_subtype(ident.get('material'),
++                                              ident.get('subtype'))
+             want_col = (ident.get('color', '') or '').lstrip('#').upper()[:6]
+             if (dec and dec.get('material') == want_mat
+                     and (dec.get('color') or '').upper() == want_col):
+@@ -1645,6 +1685,8 @@ class AceTagReader:
+             if (res.get('type') or '').strip():
+                 _nat = getattr(ace, '_native_tag_format',
+                                lambda _s: '')(res.get('sku'))
++                if _nat == 'openspool':
++                    res = self._openspool_full(idx, slot, uid, res, respond)
+                 respond('rc522: %s tag: %s %s (sku %s, UID %s)'
+                         % (_nat or 'anycubic',
+                            res.get('type', ''), res.get('brand', ''),
+@@ -2003,10 +2045,37 @@ class AceTagReader:
+         """Read the NTAG user pages of a present foreign card and decode
+         OpenSpool. Logs the raw pages when DUMP is on (schema work).
+         Returns the identity dict or None (not OpenSpool / MIFARE / empty)."""
+-        pages = self._rc_read_userdata(
+-            idx, slot,
+-            respond=(respond if (self._dump or self._debug) else None))
+-        return self._openspool_decode(pages)
++        log = respond if (self._dump or self._debug) else None
++        head = self._rc_read_userdata(idx, slot, respond=log, last=7)
++        last = self._ndef_last_page(head)
++        if last <= 7:
++            return self._openspool_decode(head)
++        return self._openspool_decode(head + self._rc_read_userdata(
++            idx, slot, respond=log, first=8, last=last))
++
++    def _openspool_full(self, idx, slot, uid, res, respond):
++        """The ACE2-Open firmware decodes an OpenSpool tag itself but passes
++        on neither the brand nor the sub-type: read the same card's pages
++        here and complete `res`. Any failure returns `res` unchanged."""
++        try:
++            if not uid:
++                return res
++            self._mf_tx = None
++            self._mf_deadline = self.ace.reactor.monotonic() + 3.0
++            try:
++                self._mf_wake(idx, slot)     # HALTed by the identify
++            finally:
++                self._mf_cleanup(idx, slot)
++            if self._rc_read_uid(idx, slot) != uid:
++                return res
++            own = self._read_openspool(idx, slot, respond)
++            if own and own.get('material'):
++                res = dict(res, type=own['material'],
++                           brand=own.get('vendor') or res.get('brand', ''))
++        except Exception as e:
++            logging.info('[multiACE] [rc522] MMU %d slot %d: OpenSpool brand '
++                         'and sub-type not read (%s)', idx, slot, e)
++        return res
+ 
+     # -- Bambu Lab (MIFARE Classic, host-side authentication) -------------
+     #

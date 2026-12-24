@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#15bdc6">
-  <title>mUlt1ACE+</title>
+  <meta name="theme-color" content="#1c1d1f">
+  <title>multiACE</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="style-new.css">
+  <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="arue.css?v=3ca28e9531">
   <!-- Loading splash: visible from the first paint until app.js has the
        first printer state (hideSplash), so a reload - e.g. of a tab the
        browser discarded while it sat in the background - shows the logo
@@ -19,7 +21,7 @@
       position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 18px;
       background: var(--bg); color: var(--fg); transition: opacity .2s ease;
-      font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-family: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     #ma-splash.ma-splash-out { opacity: 0; pointer-events: none; }
     #ma-splash .ma-logo { font-size: min(28px, 9vw); font-weight: 600; }
@@ -41,12 +43,37 @@
     // ?theme=dark|light from an embedding page wins over the stored choice
     var _tq = /[?&]theme=(dark|light)\b/.exec(location.search);
     if (_tq) _th = _tq[1] === "light" ? "light" : "new";
-    if (_th !== "classic") document.documentElement.dataset.theme = "new";
+    if (!_tq) { try { if (localStorage.getItem("multiace.look") !== "3") { localStorage.setItem("multiace.look", "3"); localStorage.setItem("multiace.uiTheme", "light"); _th = "light"; } } catch (e) {} }
+    if (_th === "classic") _th = "light";
+    document.documentElement.dataset.theme = "new";
     if (_th === "light") document.documentElement.dataset.shade = "light";
   </script>
 </head>
 <body>
-<div id="ma-splash" aria-hidden="true"><div class="ma-logo">m<span>U</span>lt<span>1</span>ACE<span>+</span></div><div class="ma-spin"></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-dashboard" viewBox="0 0 24 24"><path d="M4 13V6.5A2.5 2.5 0 0 1 6.5 4H11v9zM13 4h4.5A2.5 2.5 0 0 1 20 6.5V9h-7zM13 11h7v6.5a2.5 2.5 0 0 1-2.5 2.5H13zM4 15h7v5H6.5A2.5 2.5 0 0 1 4 17.5z"/></symbol>
+<symbol id="i-control" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 9A8 8 0 1 1 4 12.5M4 5v4h4M12 8v4.4l3 1.8"/></symbol>
+<symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9M17 15.5v5l4-2.5z"/></symbol>
+<symbol id="i-favorites" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8z"/></symbol>
+<symbol id="i-spools" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="2.6"/><path d="M12 6.4a5.6 5.6 0 0 1 5.6 5.6M12 17.6A5.6 5.6 0 0 1 6.4 12"/></symbol>
+<symbol id="i-config" viewBox="0 0 24 24"><path d="M12 3.6l7.2 4.2v8.4L12 20.4l-7.2-4.2V7.800z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-devices" viewBox="0 0 24 24"><rect x="3.500" y="6" width="17" height="12" rx="2.500"/><path d="M7.500 10v4M11 10v4M14.500 10v4M18 21H6"/></symbol>
+<symbol id="i-calibration" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2.500v5M12 16.500v5M2.500 12h5M16.500 12h5"/></symbol>
+<symbol id="i-plugin" viewBox="0 0 24 24"><path d="M9 4v4M15 4v4M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.500 9L12 4.500 16.500 9M5 15v2.500A2.500 2.500 0 0 0 7.500 20h9a2.500 2.500 0 0 0 2.500-2.500V15"/></symbol>
+<symbol id="i-screen" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="11.500" rx="2"/><path d="M9 20h6"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/></symbol>
+<symbol id="i-dry" viewBox="0 0 24 24"><path d="M8 4c-2 2.200 2 3.800 0 6s2 3.800 0 6M12.500 4c-2 2.200 2 3.800 0 6s2 3.800 0 6M17 4c-2 2.200 2 3.800 0 6s2 3.800 0 6M5 20h14"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.200"/><circle cx="15" cy="16" r="2.200"/></symbol>
+<symbol id="i-eject" viewBox="0 0 24 24"><path d="M12 5.500l6.500 8h-13zM5.500 18h13"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M12 4l7 4v8l-7 4-7-4V8zM12 12l7-4M12 12v8M12 12L5 8"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M6 8.500a6 6 0 0 0 0 7M9.500 6a10 10 0 0 0 0 12M18 8.500a6 6 0 0 1 0 7M14.500 6a10 10 0 0 1 0 12"/><circle cx="12" cy="12" r="1.400"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19l1-4L15.5 5.500l3 3L9 18zM13.500 7.500l3 3"/></symbol>
+</defs></svg>
+<div id="ma-splash" aria-hidden="true"><div class="ma-logo">multiACE</div><div class="ma-spin"></div></div>
 <script>
   // Backstop independent of app.js: if the app never got far enough to
   // drop the splash (Vue missing, setup threw), say so instead of spinning.
@@ -205,7 +232,7 @@
                     :class="{locked: ejectLocked(panelAce.idx, slot.idx)}"
                     @click="ejectSlot(panelAce.idx, slot.idx)"
                     :disabled="isPrinting || slotIsEmpty(panelAce.idx, slot.idx)"
-                    :title="ejectLocked(panelAce.idx, slot.idx) ? t('ui.dashboard.eject_locked_hint') : t('ui.dashboard.eject_hint')" :aria-label="t('ui.dashboard.eject')"><span class="ej-sym">&#x23CF;&#xFE0E;</span></button>
+                    :title="ejectLocked(panelAce.idx, slot.idx) ? t('ui.dashboard.eject_locked_hint') : t('ui.dashboard.eject_hint')" :aria-label="t('ui.dashboard.eject')"><span class="ej-sym"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg></span></button>
           </div>
         </div>
       </div>
@@ -215,7 +242,7 @@
         <button class="warn" @click="unloadAll()"
                 :disabled="isPrinting">{{ t('ui.dashboard.unload_all') }}</button>
         <button class="warn" @click="ejectAll(panelAce.idx)"
-                :disabled="isPrinting" :title="t('ui.dashboard.eject_all_mmu_hint', {ace: dispIdx(panelAce.idx)})">&#x23CF;&#xFE0E; {{ t('ui.dashboard.eject_all') }}</button>
+                :disabled="isPrinting" :title="t('ui.dashboard.eject_all_mmu_hint', {ace: dispIdx(panelAce.idx)})"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg> {{ t('ui.dashboard.eject_all') }}</button>
       </div>
       <!-- Spool loadouts: the same select + apply/save/delete as the
            dashboard, minus the preview block - no room for it, and the
@@ -320,35 +347,48 @@
   </div>
   </Teleport>
 
-  <header v-if="!panelMode">
-    <h1>m<span class="hl">U</span>lt<span class="hl">1</span>ACE<span class="hl">+</span>
-      <small>{{ version }}</small>
-      <small v-if="printerName" class="printer-tag"
-             :title="t('ui.common.firmware') + ' ' + printerFw">· {{ printerName }}</small>
-    </h1>
-    <nav>
-      <button v-for="it in topItems" :key="it.key"
-              :class="{active: topActive(it)}" @click="openNav(it)">{{ it.label }}</button>
-    </nav>
+  <aside v-if="!panelMode" class="ma-side">
+    <div class="ma-brand">
+      <img class="ma-mark" src="img/ace.webp" alt="" width="54" height="35">
+      <span class="ma-brand-t">multiACE<small :title="printerName ? t('ui.common.firmware') + ' ' + printerFw : null">{{ version }}<template v-if="printerName"> · {{ printerName }}</template></small></span>
+    </div>
+    <div class="ma-nav" role="navigation" aria-label="Pages">
+      <div v-for="g in $ma.groups(navItems)" :key="g.key" class="ma-nav-g">
+        <p v-if="g.label" class="ma-nav-h">{{ g.label }}</p>
+        <button v-for="it in g.items" :key="it.key" type="button" :class="{active: tab===it.key}"
+                :aria-current="tab===it.key ? 'page' : null" :title="it.label" @click="tab=it.key">
+          <svg class="ma-i" aria-hidden="true"><use :href="$ma.icon(it.key)"></use></svg><span>{{ it.label }}</span></button>
+      </div>
+    </div>
+    <div class="ma-side-foot">
+      <button v-if="screenAvailable" type="button" class="ma-foot-b" :class="{active: screenPopout}" @click="toggleScreenPopout" :title="t('ui.dashboard.show_display_hint')">
+        <svg class="ma-i" aria-hidden="true"><use href="#i-screen"></use></svg><span>{{ screenPopout ? t('ui.dashboard.hide_display') : t('ui.dashboard.show_display') }}</span></button>
+      <button type="button" class="ma-foot-b" @click="setUiTheme(uiLight ? 'new' : 'light')" :title="t('ui.config.ui_theme')">
+        <svg class="ma-i" aria-hidden="true"><use :href="uiLight ? '#i-moon' : '#i-sun'"></use></svg><span>{{ t('ui.config.ui_theme_' + (uiLight ? 'new' : 'light')) }}</span></button>
+      <div class="ma-foot-row">
+        <span class="conn" :class="connClass" role="status">{{ connText }}</span>
+        <select class="lang-select" :value="language" @change="setLanguage($event.target.value)" aria-label="Language">
+          <option v-for="l in languages" :key="l.code" :value="l.code">{{ l.name }}</option>
+        </select>
+      </div>
+    </div>
+  </aside>
+  <div v-if="!panelMode" class="ma-top">
+    <span class="conn ma-conn-m" :class="connClass" role="status">{{ connText }}</span>
+    <h1>{{ $ma.title(navItems, tab) }}</h1>
+    <span class="ma-state" :class="'is-' + (state.printer_state || 'idle')">{{ $ma.stateLabel(state.printer_state) }}</span>
     <input ref="uploadInput" type="file" accept=".gcode,.gco,.g"
            class="upload-input" @change="onUploadGcode($event.target.files)">
-    <button class="upload-btn" @click="triggerUpload()"
-            :disabled="uploading"
-            :title="t('ui.upload.tooltip')">
-      <span v-if="!uploading">⬆ {{ t('ui.upload.button') }}</span>
+    <button class="ma-upload" type="button" @click="triggerUpload()" :disabled="uploading" :title="t('ui.upload.tooltip')">
+      <svg class="ma-i" aria-hidden="true"><use href="#i-upload"></use></svg>
+      <span v-if="!uploading">{{ t('ui.upload.button') }}</span>
       <span v-else>{{ t('ui.upload.in_progress') }}</span>
     </button>
-    <select class="lang-select" :value="language" @change="setLanguage($event.target.value)">
-      <option v-for="l in languages" :key="l.code" :value="l.code">{{ l.name }}</option>
-    </select>
-    <button v-if="screenAvailable" class="screen-btn"
-            :class="{active: screenPopout}"
-            @click="toggleScreenPopout"
-            :title="t('ui.dashboard.show_display_hint')">
-      {{ screenPopout ? t('ui.dashboard.hide_display') : t('ui.dashboard.show_display') }}
-    </button>
-    <span class="conn" :class="connClass">{{ connText }}</span>
-  </header>
+  </div>
+  <div v-if="!panelMode" class="ma-tabbar" role="navigation" aria-label="Main pages">
+    <button v-for="it in topItems" :key="it.key" type="button" :class="{active: topActive(it)}" @click="openNav(it)">
+      <svg class="ma-i" aria-hidden="true"><use :href="$ma.icon(it.group || it.key)"></use></svg><span>{{ it.label }}</span></button>
+  </div>
   <!-- Second row: the children of the open group (see NAV_GROUPS in app.js). -->
   <div v-if="subItems.length && !panelMode" class="subnav">
     <button v-for="it in subItems" :key="it.key"
@@ -380,15 +420,35 @@
                 @click="setMode(m)">{{ m }}</button>
       </div>
     </section>
-    <section v-show="tab==='dashboard' && state.mode !== 'normal'">
+    <section class="ma-dash" :class="{solo: !$ma.canStage || !$ma.stage}" v-show="tab==='dashboard' && state.mode !== 'normal'">
       <p v-if="loadError" class="error">{{ loadError }}</p>
-      <div class="status-row">
-        <span class="pill" :class="'state-' + (state.printer_state || 'idle')">
-          {{ t('ui.dashboard.status_pill') }}: <strong>{{ state.printer_state || '-' }}</strong>
-        </span>
-        <span class="pill">{{ t('ui.dashboard.active_pill') }}: <strong>MMU {{ dispIdx(state.active_device) }}</strong></span>
-        <span class="pill">{{ t('ui.dashboard.mode_pill') }}: <strong>{{ state.mode || '-' }}</strong></span>
+      <div v-if="$ma.canStage" class="ma-stage" :class="{off: !$ma.stage}">
+        <div class="ma-stage-bar">
+          <template v-for="ace in gridAces" :key="'f'+ace.idx">
+            <div class="ma-unit"><b>MMU {{ dispIdx(ace.idx) }}</b><span>{{ ace.connected === false ? t('ui.common.offline') : (ace.status || '') }}</span></div>
+            <dl v-if="ace.connected !== false" class="ma-facts">
+              <div v-if="ace.temp != null"><dt>{{ t('ui.dashboard.temp_pill') }}</dt><dd>{{ ace.temp }}<small>°C</small></dd></div>
+              <div v-if="typeof ace.humidity === 'number'"><dt>{{ $ma.L.humidity }}</dt><dd>{{ Math.round(ace.humidity) }}<small>%</small></dd></div>
+              <div v-if="aceDrying(ace)" class="hot"><dt>{{ $ma.L.dryer }}</dt><dd>{{ ace.dryer && ace.dryer.target_temp || '' }}<small>°C</small></dd></div>
+            </dl>
+          </template>
+          <dl class="ma-facts"><div><dt>{{ t('ui.dashboard.mode_pill') }}</dt><dd class="cap">{{ state.mode || '-' }}</dd></div>
+            <div v-if="/^(printing|paused)$/.test(state.printer_state || '')"><dt>{{ $ma.stateLabel(state.printer_state) }}</dt><dd>{{ Math.round($ma.progress) }}<small>%</small></dd></div></dl>
+          <button type="button" class="ma-stage-t" @click="$ma.toggleStage()" :aria-pressed="$ma.stage ? 'true' : 'false'">{{ $ma.stage ? $ma.L.hide : $ma.L.show }}<span>&nbsp;{{ $ma.L.picture }}</span></button>
+        </div>
+        <div v-show="$ma.stage" class="ma-stage-view" id="maStage">
+          <div class="ma-rigbox">
+            <div class="ma-pic" v-once></div>
+            <template v-for="ace in gridAces" :key="'l'+ace.idx">
+              <button v-for="slot in ace.slots" :key="'l'+ace.idx+'_'+slot.idx" type="button" class="ma-hit" :style="$ma.spots['s'+ace.idx+'_'+slot.idx] || {display: 'none'}"
+                      :title="slotTitle(ace, slot)" @click="openPicker(ace, slot)"><span>{{ dispIdx(slot.idx) }}<em>{{ slot.material ? slot.material : (slot.state === 'empty' ? t('ui.common.empty') : '?') }}</em></span></button>
+            </template>
+            <button v-for="h in state.toolheads" :key="'h'+h.idx" type="button" class="ma-hit ma-hit-h" :class="{bad: h.load_failed, op: toolheadOps[h.idx]}" :style="$ma.spots['h'+h.idx] || {display: 'none'}"
+                    :title="'T' + dispIdx(h.idx) + ' ' + $ma.headText(h, toolheadOps[h.idx], t)" @click="$ma.pick('h'+h.idx)"><span>T{{ dispIdx(h.idx) }}<em>{{ $ma.headText(h, toolheadOps[h.idx], t) }}</em></span></button>
+          </div>
+        </div>
       </div>
+      <div v-if="!$ma.canStage" class="status-row"><span class="pill">{{ t('ui.dashboard.active_pill') }}: <strong>MMU {{ dispIdx(state.active_device) }}</strong></span><span class="pill">{{ t('ui.dashboard.mode_pill') }}: <strong>{{ state.mode || '-' }}</strong></span></div>
       <div ref="wiringContainerEl" class="ace-th-wrap">
         <svg v-if="wiringPaths.length"
              class="wiring-overlay"
@@ -448,7 +508,7 @@
                 <button class="ace-dry-btn" v-if="aceHasDryer(ace)"
                         :class="{active: dryPanelOpen(ace.idx), running: aceDrying(ace)}"
                         @click="toggleDryPanel(ace.idx)"
-                        :title="t('ui.dashboard.dryer')">☀</button>
+                        :title="t('ui.dashboard.dryer')" :aria-label="t('ui.dashboard.dryer')"><svg class="ma-i" aria-hidden="true"><use href="#i-dry"></use></svg></button>
                 <button class="ace-load-all" v-if="state.mode !== 'head'" @click.stop="loadAll(ace.idx)"
                         :disabled="isPrinting" :title="isPrinting ? t('ui.dashboard.blocked_printing') : ''">{{ t('ui.dashboard.load_all') }}</button>
               </span>
@@ -482,7 +542,7 @@
                   <em v-else-if="slot.state !== 'unknown'">{{ slot.state }}</em>
                   <!-- Subtype row always renders (nbsp placeholder) so every
                        tile keeps the same line layout, loaded or empty. -->
-                  <em class="muted">{{ (slot.material && subText(slot.subtype)) || ' ' }}</em>
+                  <em class="muted">{{ (slot.material && [slot.brand, subText(slot.subtype)].filter(Boolean).join(' · ')) || ' ' }}</em>
                   <!-- Weight ABOVE the badge: the badge carries margin-top
                        auto and pins to the tile's bottom edge, so anything
                        after it rides below that anchor and the lines above
@@ -517,7 +577,7 @@
                           @click.stop="ejectSlot(ace.idx, slot.idx)"
                           :disabled="isPrinting || slotIsEmpty(ace.idx, slot.idx)"
                           :title="ejectLocked(ace.idx, slot.idx) ? t('ui.dashboard.eject_locked_hint') : (isPrinting ? t('ui.dashboard.blocked_printing') : t('ui.dashboard.eject_hint'))"
-                          :aria-label="t('ui.dashboard.eject')"><span class="ej-sym">&#x23CF;&#xFE0E;</span></button>
+                          :aria-label="t('ui.dashboard.eject')"><span class="ej-sym"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg></span></button>
                 </div>
               </div>
             </div>
@@ -639,12 +699,12 @@
             <button class="unload-all-btn" @click="unloadAll()"
                     :disabled="isPrinting" :title="isPrinting ? t('ui.dashboard.blocked_printing') : ''">{{ t('ui.dashboard.unload_all') }}</button>
             <button class="unload-all-btn ej-all-btn" @click="ejectAll()"
-                    :disabled="isPrinting" :title="isPrinting ? t('ui.dashboard.blocked_printing') : t('ui.dashboard.eject_all_hint')">&#x23CF;&#xFE0E; {{ t('ui.dashboard.eject_all') }}</button>
+                    :disabled="isPrinting" :title="isPrinting ? t('ui.dashboard.blocked_printing') : t('ui.dashboard.eject_all_hint')"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg> {{ t('ui.dashboard.eject_all') }}</button>
             <button class="cancel-unload-btn" @click="cancelUnloadAll()"
                     :style="{visibility: anyUnloading ? 'visible' : 'hidden'}"
                     :aria-hidden="!anyUnloading"
                     :tabindex="anyUnloading ? 0 : -1"
-                    :title="t('ui.dashboard.cancel_unload_all')">✕</button>
+                    :title="t('ui.dashboard.cancel_unload_all')" :aria-label="t('ui.dashboard.cancel_unload_all')"><svg class="ma-i" aria-hidden="true"><use href="#i-close"></use></svg></button>
           </span>
         </h3>
         <div class="toolhead-grid">
@@ -727,7 +787,7 @@
               <button v-if="uiTheme === 'new'" class="nt-th-gear"
                       :class="{active: !!thSettingsOpen[t_.idx]}"
                       @click="thSettingsOpen[t_.idx] = !thSettingsOpen[t_.idx]"
-                      :title="t('ui.dashboard.nt_head_settings')">⚙</button>
+                      :title="t('ui.dashboard.nt_head_settings')" :aria-label="t('ui.dashboard.nt_head_settings')"><svg class="ma-i" aria-hidden="true"><use href="#i-gear"></use></svg></button>
             </div>
             <label class="th-manual" v-if="t_.module_exist && state.mode !== 'head'"
                    :class="{disabled: t_.head_source_known || t_.filament_at_extruder}"
@@ -2357,7 +2417,7 @@
                     @click="spoolPaDialog(sp)"
                     :title="t('ui.spools.pa_btn_title')">PA</button>
             <button v-if="!sp.spoolman_id" @click="spoolEdit(sp)"
-                    :title="t('ui.spools.edit')">✎</button>
+                    :title="t('ui.spools.edit')"><svg class="ma-i" aria-hidden="true"><use href="#i-edit"></use></svg></button>
             <button v-else-if="!spoolmanConnected" @click="spoolWeightDialog(sp)"
                     :title="t('ui.spools.correct_weight')">g</button>
             <button class="danger" @click="spoolDelete(sp)"
@@ -2400,7 +2460,7 @@
       <div class="nt-cfg-theme">
       <h3>{{ t('ui.config.ui_theme') }}</h3>
       <div class="mode-row">
-        <button v-for="th in ['new','light','classic']" :key="th"
+        <button v-for="th in ['new','light']" :key="th"
                 :class="{active: uiThemeChoice === th}"
                 @click="setUiTheme(th)">{{ t('ui.config.ui_theme_' + th) }}</button>
       </div>
@@ -3393,7 +3453,7 @@ reboot</pre>
                 :class="{locked: ejectLocked(picker.ace, picker.slot)}"
                 @click="setEjectLock(picker.ace, picker.slot, !ejectLocked(picker.ace, picker.slot))"
                 :title="ejectLocked(picker.ace, picker.slot) ? t('ui.dialog.eject_lock_on_title') : t('ui.dialog.eject_lock_off_title')">{{
-          t('ui.dialog.eject_label') }} <span class="ej-sym">&#x23CF;&#xFE0E;</span></button>
+          t('ui.dialog.eject_label') }} <span class="ej-sym"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg></span></button>
         <button v-if="pickerHasRfid" class="rfid-btn" @click="readPickerRfid"
                 :style="pickerRfidStyle"
                 :title="t('ui.dialog.picker_read_rfid_hint')">
@@ -4123,7 +4183,7 @@ reboot</pre>
             <div class="preflight-meta">
               <div><strong>MMU {{ dispIdx(s.ace) }} · Slot {{ dispIdx(s.slot) }}</strong>
                 <span v-if="ejectLocked(s.ace, s.slot)" class="pf-ej-locked ej-sym ej-off"
-                      :title="t('ui.dashboard.eject_locked_hint')">&#x23CF;&#xFE0E;</span></div>
+                      :title="t('ui.dashboard.eject_locked_hint')"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg></span></div>
               <div class="muted small">{{ s.material || '?' }}</div>
               <div class="small">{{ s.name }}</div>
               <div class="muted small">{{ s.color || '?' }}<br>RGB({{ rgbDec(s.color) }})</div>
@@ -4322,7 +4382,7 @@ reboot</pre>
               <div class="preflight-meta">
                 <div><strong>{{ headTargetLabel(tg) }}</strong>
                   <span v-if="tg.kind === 'ace' && ejectLocked(tg.ace, tg.slot)" class="pf-ej-locked ej-sym ej-off"
-                        :title="t('ui.dashboard.eject_locked_hint')">&#x23CF;&#xFE0E;</span></div>
+                        :title="t('ui.dashboard.eject_locked_hint')"><svg class="ma-i" aria-hidden="true"><use href="#i-eject"></use></svg></span></div>
                 <div class="small">{{ tg.name }}</div>
                 <div class="muted small">{{ tg.color || '?' }}</div>
               </div>
@@ -4759,6 +4819,7 @@ reboot</pre>
      unmounted HTML skeleton whenever unpkg.com was unreachable. -->
 <script src="vendor/vue.global.prod.js"></script>
 <script src="gcode_preview.js"></script>
+<script src="arue-ui.js?v=370c68003f"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,87 @@
+--- a/web/backend/main.py
++++ b/web/backend/main.py
+@@ -556,6 +556,15 @@ def _parse_state(status: dict) -> dict:
+                                        or sd.get("type", "")).strip())),
+                 }
+ 
++            # A label dies with its spool also when nobody saw the slot empty
++            # (no page open: 60 s sweep): another card in the slot = another
++            # spool.
++            if (not is_empty and _label_outlived_card(
++                    i, s, sd.get("uid"),
++                    (slots_by_idx.get(s ^ 1, {}) or {}).get("uid"))
++                    and _drop_override_if_present(i, s, "other card")):
++                overrides_dirty = True
++
+             override = _override_for(i, s)
+             loaded_t = loaded_by_source.get((i, s))
+             # Identity precedence: Override > RFID > (only if loaded into a
+@@ -6617,7 +6626,8 @@ def _save_overrides_to_disk() -> None:
+     except Exception:
+         pass
+ 
+-def _drop_override_if_present(ace: int, slot: int) -> bool:
++def _drop_override_if_present(ace: int, slot: int,
++                              why: str = "gate==0") -> bool:
+     """Remove any manual slot override for (ace, slot). Returns True
+     when an entry was popped so the caller can batch the file write
+     across multiple drops in the same poll. Used both on
+@@ -6626,10 +6636,57 @@ def _drop_override_if_present(ace: int, slot: int) -> bool:
+     key = _override_key(ace, slot)
+     if key in _slot_overrides:
+         old = _slot_overrides.pop(key, None)
+-        _trace.info("override DROP gate==0 MMU %d / slot %d (was %s)", ace, slot, old)
++        _trace.info("override DROP %s MMU %d / slot %d (was %s)", why, ace, slot, old)
+         return True
+     return False
+ 
++# The card each hand-set label was made on: {key: {"uid", "label"}}. A file
++# of its own next to the labels, so ace.py's copy of them stays as it is.
++LABEL_CARDS_FILE = str(Path(OVERRIDE_FILE).with_name("slot_label_cards.json"))
++_label_cards: dict[str, dict] | None = None
++
++
++def _label_outlived_card(ace: int, slot: int, uid, neighbour_uid) -> bool:
++    """True when the slot now reads ANOTHER card than the one its hand-set
++    label was made on. The first card seen with a label belongs to it (a
++    label that corrects its own tag stays), a changed label starts over.
++    Not judged: no card, a partial UID (88...), the card of the slot that
++    shares the antenna."""
++    global _label_cards
++    def canon(u) -> str:
++        return re.sub(r"[^0-9A-F]", "", str(u or "").upper())
++    uid = canon(uid)
++    if (len(uid) not in (8, 14) or (len(uid) == 8 and uid.startswith("88"))
++            or uid == canon(neighbour_uid)):
++        return False
++    if _label_cards is None:
++        try:
++            d = json.loads(Path(LABEL_CARDS_FILE).read_text(encoding="utf-8"))
++            _label_cards = d if isinstance(d, dict) else {}
++        except (OSError, ValueError):
++            _label_cards = {}
++    key = _override_key(ace, slot)
++    o = _override_for(ace, slot)
++    old = _label_cards.get(key)
++    label = None if o is None else [
++        str(o.get(k) or "") for k in ("material", "brand", "subtype", "color")]
++    same = isinstance(old, dict) and old.get("label") == label
++    outlived = o is not None and same and old.get("uid") != uid
++    if o is None or outlived:
++        if _label_cards.pop(key, None) is None:
++            return False
++    elif same:
++        return False
++    else:
++        _label_cards[key] = {"uid": uid, "label": label}
++    try:
++        tmp = Path(LABEL_CARDS_FILE + ".tmp")
++        tmp.write_text(json.dumps(_label_cards), encoding="utf-8")
++        os.replace(str(tmp), LABEL_CARDS_FILE)
++    except OSError as e:
++        _trace.info("label cards not saved: %s", e)
++    return outlived
++
+ EJECT_DEBOUNCE_S = 0.5
+ _eject_pending_since: dict[tuple[int, int], float] = {}
+ # Last RFID read state per slot, and the slots seen empty since their label
