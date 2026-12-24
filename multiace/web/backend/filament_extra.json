@@ -1,0 +1,70 @@
+{
+  "_note": "Brands for the slot menu of the page: brand -> material -> sub-types. Basic is always offered. Names only, no temperatures or other print settings. A material that the printer firmware does not know is left out.",
+  "brands": {
+    "Bambu Lab": {
+      "PLA": ["Dynamic", "Galaxy", "Glow", "Impact", "Marble", "Matte", "Metal", "Silk", "Silk+", "Sparkle", "Tough", "Translucent", "Wood", "Support", "Support For PLA", "Support For PLA/PETG", "Support W"],
+      "PLA-CF": [],
+      "PETG": ["HF", "Translucent"],
+      "PETG-CF": [],
+      "ABS": ["Support"],
+      "ASA": ["Aero"],
+      "TPU": ["95A", "95A HF", "AMS"],
+      "PA": ["Support", "Support For PA/PET", "Support G"],
+      "PA-CF": ["PAHT"],
+      "PA6-CF": [],
+      "PA6-GF": [],
+      "PC": ["FR"],
+      "PVA": []
+    },
+    "Overture": {
+      "PLA": ["Air", "Cream", "Easy", "Easy Glow", "Glow", "Matte", "PLA+", "Pro", "Rock", "Shimmer", "Silk", "Super PLA+", "Turbo Rapid"],
+      "PLA-CF": [],
+      "PETG": [],
+      "ABS": ["Glow"],
+      "ASA": [],
+      "TPU": ["High Speed", "Matte"],
+      "PA": ["Easy Nylon"],
+      "PC": []
+    },
+    "Polymaker": {
+      "PLA": ["HT-PLA", "HT-PLA-GF", "Panchroma", "Panchroma Celestial", "Panchroma CoPE", "Panchroma Galaxy", "Panchroma Glow", "Panchroma Luminous", "Panchroma Marble", "Panchroma Matte", "Panchroma Metallic", "Panchroma Neon", "Panchroma Silk", "Panchroma Starlight", "Panchroma Temp Shift", "Panchroma Translucent", "Panchroma UV Shift", "PolyLite", "PolyLite Pro", "PolySonic", "PolyTerra"],
+      "PETG": ["Fiberon PETG-ESD", "PolyLite"],
+      "PETG-CF": ["Fiberon PETG-rCF"],
+      "ABS": ["PolyLite"],
+      "ASA": ["PolyLite"],
+      "PA": ["Fiberon PA612-CF"],
+      "PA-CF": ["Fiberon PA12-CF"],
+      "PA6-CF": ["Fiberon"],
+      "PA6-GF": ["Fiberon"]
+    },
+    "SUNLU": {
+      "PLA": ["Marble", "Matte", "PLA+", "PLA+ 2.0", "Silk PLA+", "Wood"],
+      "PETG": []
+    },
+    "eSUN": {
+      "PLA": ["PLA+"],
+      "PETG": []
+    },
+    "Aliz": {
+      "PLA": [],
+      "PETG": ["Metal"],
+      "PETG-CF": [],
+      "PA-CF": []
+    },
+    "FDplast": {
+      "PLA": [],
+      "PETG": [],
+      "ABS": [],
+      "TPU": []
+    },
+    "NIT": {
+      "PLA": [],
+      "PETG": [],
+      "ABS": []
+    },
+    "Valment": {
+      "PLA": ["Galaxy", "Silk"],
+      "PLA-CF": []
+    }
+  }
+}

@@ -3,11 +3,13 @@
 #   check          compare the installed version with the latest release
 #   assets         print the exact standalone archive and checksum selected
 #   apply          download and install the latest release
-#     --force        reinstall even when already on latest / older release
+#     --force        reinstall even when already on latest / older release,
+#                    also after an ACE firmware update that ended with an error
 #     --keep-web     leave the web UI untouched
 #     --install-web  also (re)install the web UI
 # Environment:
-#   MULTIACE_UPDATE_REPO        GitHub repo for the release lookup (owner/name)
+#   MULTIACE_UPDATE_REPO        GitHub repo for the release lookup (owner/name),
+#                               default ArueDesign/MultiAcePro
 #   MULTIACE_UPDATE_URL_BASE    static base URL with latest.txt / beta.txt instead of GitHub
 #   MULTIACE_UPDATE_PRERELEASE  1 = consider prereleases / beta.txt
 
@@ -22,7 +24,7 @@ if [ "${MULTIACE_MANAGED:-0}" = "1" ] || \
     exit 2
 fi
 
-REPO="${MULTIACE_UPDATE_REPO:-decay71/multiACE}"
+REPO="${MULTIACE_UPDATE_REPO:-ArueDesign/MultiAcePro}"
 STATIC_BASE="${MULTIACE_UPDATE_URL_BASE:-}"
 USE_STATIC=0
 if [ -n "$STATIC_BASE" ]; then
@@ -40,23 +42,114 @@ else
 fi
 ACE_PY="/home/lava/klipper/klippy/extras/ace.py"
 INSTALL_BASE="/home/lava/multiace"
+CONFIG_DIR="${MULTIACE_CONFIG_DIR:-/home/lava/printer_data/config}"
+NEED_MB="${MULTIACE_NEED_MB:-60}"
+# Answers only a certain "yes": called from a Klipper command, Moonraker
+# cannot answer until that command returns, hence the short timeout.
+print_running() {
+    url="http://127.0.0.1:7125/printer/objects/query?print_stats"
+    if command -v curl >/dev/null 2>&1; then
+        st="$(curl -sf -m 5 "$url" 2>/dev/null)"
+    else
+        st="$(wget -q -T 5 -O - "$url" 2>/dev/null)"
+    fi
+    case "$st" in
+        *'"state": "printing"'*|*'"state": "paused"'*|*'"state":"printing"'*|*'"state":"paused"'*)
+            return 0 ;;
+    esac
+    return 1
+}
+ace_flash_state() {
+    # Prints "running", "error" or nothing. The page server writes the ACE
+    # firmware; an update replaces and restarts that server and would cut the
+    # transfer. After an error a unit may be half written. The page server
+    # keeps both states in memory only: its next start, so also a restart of
+    # the printer, clears an error, and so does a later firmware update there
+    # that ends well.
+    found=""
+    for path in /api/acefw/status /api/acefw/auto/status; do
+        url="http://127.0.0.1:7126$path"
+        if command -v curl >/dev/null 2>&1; then
+            st="$(curl -sf -m 5 "$url" 2>/dev/null)" || st=""
+        else
+            st="$(wget -q -T 5 -O - "$url" 2>/dev/null)" || st=""
+        fi
+        case "$(printf '%s' "$st" | tr -d ' ')" in
+            *'"state":"releasing"'*|*'"state":"flashing"'*|*'"state":"resuming"'*|\
+            *'"state":"preparing"'*|*'"state":"waiting"'*) echo running; return 0 ;;
+            *'"state":"error"'*) found="error" ;;
+        esac
+    done
+    echo "$found"
+}
+restart_due() {
+    # install.sh leaves the boot id here while a restart of the printer is due.
+    [ -f /tmp/multiace-restart-needed ] && \
+        [ "$(cat /tmp/multiace-restart-needed)" = "$(cat "${MULTIACE_BOOT_ID:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)" ]
+}
+filament_action() {
+    # Prints what the ACE units are doing, nothing when they rest. Only a
+    # certain answer counts: a broken installation must stay updatable, and
+    # during ACE_UPDATE_APPLY Moonraker cannot answer. The general "a command
+    # is running" sign is left out, because that command itself sets it.
+    command -v python3 >/dev/null 2>&1 || return 0
+    python3 -I - <<'PYEOF' 2>/dev/null || true
+import json, urllib.request
+url = "http://127.0.0.1:7125/printer/objects/query?ace"
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with opener.open(url, timeout=5) as r:
+    ace = json.load(r)["result"]["status"].get("ace") or {}
+def action():
+    if ace.get("swap_in_progress"):
+        return "a filament change is running"
+    if ace.get("unload_all_active") or any((ace.get("head_loading") or {}).values()):
+        return "filament is being loaded or unloaded"
+    if ace.get("locate_busy"):
+        return "an ACE unit is moving filament"
+    if (ace.get("tag_op") or {}).get("busy"):
+        return "a spool tag is being read or written"
+    if (ace.get("calibration") or {}).get("state", "idle") not in (
+            "idle", "", None, "done", "error", "complete", "cancelled"):
+        return "a filament path calibration is open"
+    moving = ("feeding", "rollback", "rollback_assisting", "preloading",
+              "identifying", "unwinding")
+    for unit in ace.get("aces") or []:
+        for slot in unit.get("slots") or []:
+            if slot.get("status") in moving or slot.get("slot_status") in moving:
+                return "an ACE unit is moving filament"
+    return ""
+print(action())
+PYEOF
+}
+refuse() {
+    # The page shows the STATUS line, the log and the console show both.
+    echo "ERROR: $1" >&2
+    echo "STATUS: not_updated - $1"
+}
 restart_klipper_service() {
     # New Python code only loads with a fresh Klipper PROCESS: RESTART and
     # FIRMWARE_RESTART keep the already imported extras in memory (HW
     # 2026-10-10: banner stayed on the old build after firmware_restart).
     # The init script needs root; Moonraker's provider is "none" on the U1,
     # so /machine/services/restart is not available. Never during a print.
-    url="http://127.0.0.1:7125/printer/objects/query?print_stats"
-    if command -v curl >/dev/null 2>&1; then
-        st="$(curl -sf "$url" 2>/dev/null)"
-    else
-        st="$(wget -q -O - "$url" 2>/dev/null)"
+    if print_running; then
+        echo "WARN: a print is running - Klipper not restarted" >&2
+        return 1
     fi
-    case "$st" in
-        *'"state": "printing"'*|*'"state": "paused"'*|*'"state":"printing"'*|*'"state":"paused"'*)
-            echo "WARN: a print is running - Klipper not restarted" >&2
-            return 1 ;;
-    esac
+    flash="$(ace_flash_state)"
+    if [ "$flash" = running ]; then
+        echo "WARN: the firmware of an ACE unit is being updated - Klipper not restarted" >&2
+        return 1
+    fi
+    if [ "$flash" = error ] && [ "$FORCE" -eq 0 ]; then
+        echo "WARN: an ACE firmware update ended with an error, repair that unit first - Klipper not restarted" >&2
+        return 1
+    fi
+    what="$(filament_action)"
+    if [ -n "$what" ]; then
+        echo "WARN: $what - Klipper not restarted" >&2
+        return 1
+    fi
     if [ "$(id -u)" -eq 0 ]; then
         for init in /etc/init.d/S60klipper /etc/init.d/S55klipper \
                     /etc/init.d/S58klipper /etc/init.d/klipper \
@@ -136,7 +229,21 @@ resolve_latest() {
         SHA_URL="$STATIC_BASE/multiace-${LATEST}.tar.gz.sha256"
         return 0
     fi
-    JSON="$(fetch_json)"
+    fetch_err="$(mktemp)"
+    if ! JSON="$(fetch_json 2>"$fetch_err")"; then
+        why="$(cat "$fetch_err")"; rm -f "$fetch_err"
+        # curl, wget and python all name the HTTP status in their message.
+        if printf '%s\n' "$why" | grep -qE '([Ee]rror:?|HTTP/[0-9.]+) (403|429)'; then
+            refuse "GitHub allows only a limited number of requests per hour from one internet address, try again in an hour"
+        elif printf '%s\n' "$why" | grep -qE '([Ee]rror:?|HTTP/[0-9.]+) 404'; then
+            refuse "there is no final release of $REPO yet"
+        else
+            printf '%s\n' "$why" >&2
+            refuse "the release list of $REPO could not be read from GitHub, check the internet connection"
+        fi
+        return 1
+    fi
+    rm -f "$fetch_err"
     LATEST="$(echo "$JSON" | json_field tag_name)"
     PUBLISHED="$(echo "$JSON" | json_field published_at)"
     if [ -z "$LATEST" ]; then
@@ -233,6 +340,23 @@ cmd_assets() {
     printf 'TARBALL_URL=%s\n' "$TARBALL_URL"
     printf 'SHA_URL=%s\n' "$SHA_URL"
 }
+# Everything install_multiace.sh replaces that this user may put back.
+backup_files() {
+    cfg="$(cd -P "${CONFIG_DIR}" 2>/dev/null && pwd)" || cfg=""
+    for f in ${cfg:+"$cfg/printer.cfg" "$cfg/extended"} \
+             "$EXTRAS_DIR"/ace*.py "$EXTRAS_DIR"/filament_feed*.py \
+             "$EXTRAS_DIR"/filament_switch_sensor*.py "$KINEMATICS_DIR"/extruder*.py \
+             "$(dirname "$EXTRAS_DIR")/mcu.py" /home/lava/multiace_web \
+             /home/lava/multiace_update.sh "$INSTALL_BASE/tools/multiace_update.sh" \
+             /home/lava/bin/multiace_merge_cfg.py /usr/local/bin/multiace_merge_cfg.py \
+             /etc/init.d/S59multiace-prewarm \
+             /etc/init.d/S98multiace-web /etc/udev/rules.d/99-multiace-rs485.rules \
+             /etc/nginx/fluidd.d/multiace-web.conf /etc/nginx/sites-available/fluidd \
+             /etc/sudoers.d/multiace-debug; do
+        # As lava the installer leaves the folders of root alone.
+        if [ -e "$f" ] && [ -w "$(dirname "$f")" ]; then printf '%s\n' "${f#/}"; fi
+    done
+}
 cmd_apply() {
     FORCE=0
     KEEP_WEB=0
@@ -279,6 +403,26 @@ cmd_apply() {
             echo "ERROR: klipper extras dir ($EXTRAS_DIR) not writable as $(id -un) and sudo not found - re-run install_multiace.sh as root to fix ownership" >&2
             return 1
         fi
+    fi
+    # Before anything is replaced: some modules are loaded only when needed,
+    # so new files under a running print would mix two versions.
+    if print_running; then
+        refuse "a print is running or paused - update when the printer is idle"
+        return 1
+    fi
+    flash="$(ace_flash_state)"
+    if [ "$flash" = running ]; then
+        refuse "the firmware of an ACE unit is being updated - try again when it is done"
+        return 1
+    fi
+    if [ "$flash" = error ] && [ "$FORCE" -eq 0 ]; then
+        refuse "the last ACE firmware update ended with an error. If a unit failed, repair it first in the page under Devices. Then restart the printer, which clears this message, and update again"
+        return 1
+    fi
+    what="$(filament_action)"
+    if [ -n "$what" ]; then
+        refuse "$what - update when the printer is idle"
+        return 1
     fi
     CUR="$(current_version || true)"
     resolve_latest || return 1
@@ -337,14 +481,45 @@ cmd_apply() {
     elif [ -z "$INSTALL_WEB_FLAG" ] && [ -x /etc/init.d/S98multiace-web ]; then
         INSTALL_WEB_FLAG="--install-web"
     fi
+    # A copy that stops half way (disk full) would leave modules of two
+    # versions, and Klipper loads them at its next start.
+    free="$(df -Pk "$EXTRAS_DIR" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }')"
+    case "$free" in
+        ''|*[!0-9]*)
+            refuse "the free space of the printer could not be read, nothing was changed"
+            return 1 ;;
+    esac
+    if [ "$free" -lt "$NEED_MB" ]; then
+        refuse "not enough free space: $free MB, needed: $NEED_MB MB, nothing was changed"
+        return 1
+    fi
+    backup_files > "$TMP/backup.list"
+    # one path per line, none contains a space
+    if ! (umask 077; cd / && tar -czf "$TMP/before.tar.gz" --exclude=__pycache__ $(cat "$TMP/backup.list")) \
+       || ! tar -tzf "$TMP/before.tar.gz" >/dev/null 2>&1; then
+        refuse "the backup of the installed version could not be written, nothing was changed"
+        return 1
+    fi
     echo "STATUS: applying install_multiace.sh $INSTALL_WEB_FLAG"
-    bash "$SRC/install_multiace.sh" $INSTALL_WEB_FLAG
+    if ! bash "$SRC/install_multiace.sh" $INSTALL_WEB_FLAG; then
+        if tar -xzf "$TMP/before.tar.gz" -C /; then
+            refuse "the update failed, the previous version is restored"
+        else
+            trap - EXIT
+            refuse "the update failed and the previous version could not be restored completely. Do not print. Run the install line over SSH, or unpack $TMP/before.tar.gz at /"
+        fi
+        return 1
+    fi
     if restart_klipper_service; then
         echo "STATUS: klipper_restarted"
         echo "INFO: Update installed. Klipper restarted with the new code."
+        if restart_due; then
+            echo "STATUS: please_reboot_printer"
+            echo "INFO: The printer itself still has to be restarted to finish the installation. Do this when it is idle."
+        fi
     else
         echo "STATUS: please_reboot_printer"
-        echo "INFO: Update installed. Please restart the printer for the new code to take effect."
+        echo "INFO: Update installed. Please restart the printer when it is idle for the new code to take effect."
     fi
     echo "STATUS: done from=$CUR to=$LATEST"
 }

@@ -1,13 +1,13 @@
 {
-  "name": "mUlt1ACE",
-  "short_name": "mUlt1ACE",
-  "description": "mUlt1ACE - multiple Anycubic ACE Pro filament changers for Snapmaker U1",
+  "name": "MultiAce Pro",
+  "short_name": "MultiAce Pro",
+  "description": "One to four Anycubic ACE units on the Snapmaker U1",
   "start_url": "/multiace/",
   "scope": "/multiace/",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#15bdc6",
-  "background_color": "#1a1a1a",
+  "theme_color": "#1c1d1f",
+  "background_color": "#1c1d1f",
   "icons": [
     {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
   ]

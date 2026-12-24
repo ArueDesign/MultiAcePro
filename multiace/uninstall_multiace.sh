@@ -50,7 +50,28 @@ log() {
     echo "$_line"
     { echo "$_line" >> "$LOGFILE"; } 2>/dev/null || true
 }
+# The page server writes the ACE firmware. Stopping it in the middle of that
+# leaves the unit half written.
+ace_flash_running() {
+    for _path in /api/acefw/status /api/acefw/auto/status; do
+        _url="http://127.0.0.1:7126$_path"
+        if command -v curl >/dev/null 2>&1; then
+            _st="$(curl -sf -m 5 "$_url" 2>/dev/null || true)"
+        else
+            _st="$(wget -q -T 5 -O - "$_url" 2>/dev/null || true)"
+        fi
+        case "$(printf '%s' "$_st" | tr -d ' ')" in
+            *'"state":"releasing"'*|*'"state":"flashing"'*|*'"state":"resuming"'*|\
+            *'"state":"preparing"'*|*'"state":"waiting"'*) return 0 ;;
+        esac
+    done
+    return 1
+}
 log "=== multiACE Uninstall ==="
+if ace_flash_running; then
+    log "ERROR: the firmware of an ACE unit is being updated - try again when it is done. Nothing was changed."
+    exit 1
+fi
 LOADED_HEADS=""
 LOADED_COUNT=0
 if [ -f "$ACE_VARS" ]; then
@@ -272,4 +293,9 @@ log "Python cache cleared"
 log ""
 log "=== Uninstall complete ==="
 log "Please reboot the printer to restore stock operation."
+if [ -e /oem/.debug ]; then
+    log "The file /oem/.debug is still there. It makes the printer keep changed"
+    log "system files after a restart. If nothing else needs it, remove it with:"
+    log "  rm /oem/.debug && reboot"
+fi
 log ""

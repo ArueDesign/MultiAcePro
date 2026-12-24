@@ -1,0 +1,68 @@
+name: Problem
+description: Something does not work with MultiAce Pro.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read the [troubleshooting guide](https://github.com/ArueDesign/MultiAcePro/blob/main/docs/TROUBLESHOOTING.md) first.
+        Issues are public. Remove private data such as addresses, names, passwords and keys from everything you post. Do not attach a backup file.
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of the check
+      description: |
+        Run this in a root SSH session on the printer and paste the result. It changes nothing.
+        curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --check
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Firmware of the printer
+      options:
+        - Stock firmware by Snapmaker
+        - Extended Firmware by paxx12
+        - Other or unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: count
+    attributes:
+      label: Number of units
+      options: ["1", "2", "3", "4"]
+    validations:
+      required: true
+  - type: input
+    id: units
+    attributes:
+      label: Type and firmware of the units
+      description: As shown in the page under Devices.
+      placeholder: "MMU 1: ACE 2 Pro, 1.1.60O"
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: How are the units connected?
+      placeholder: For example one cable each into a powered USB hub, or a daisy chain
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Quote messages exactly.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log files
+      description: The matching files from /home/lava/printer_data/logs, for example multiace_install.log, multiace_web.log, multiace_usb.log or klippy.log.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed private data from the text and the files.
+          required: true

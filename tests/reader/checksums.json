@@ -1,0 +1,22 @@
+{
+ "klipper/extras/ace.py": {
+  "v2.00": "3684af5bbfe2a736c681ce0a28b0f4638a7fb05f9d82fb09e40fc4890d6a2fee",
+  "patched": "bc6fef45e53f135adb28869b73e2530bb2d08ba3135f6c183274f710bb0f3da3"
+ },
+ "klipper/extras/ace_protocol_ace2k.py": {
+  "v2.00": "28dba7292477fa5270f174176c875ac6f62218f7569e6a84c89f0b362adfa62b",
+  "patched": "f16364a38450175257ad0710513f905a5280a459a34e6b242d039b4d6102597e"
+ },
+ "klipper/extras/ace_rc522.py": {
+  "v2.00": "ec814493915012732c5494ae1216a1a7e25025f86e63dc2fbded0995d3f4e1e9",
+  "patched": "efd20bdb45c8ffef839f8b61a485f5d0f47cf63550f8eb123836d92e7427e200"
+ },
+ "web/backend/main.py": {
+  "v2.00": "f501dbdb9ec58989f464c4d2a2b34038b165291cd59dabed200efd4d69b3a24b",
+  "patched": "3efd94ff0c46f0d61cd8eb29b2b8db34d93b04c1418f43e748c3da5074ba1c00"
+ },
+ "web/frontend/app.js": {
+  "v2.00": "24cce6e6d39e8d0948ee03c7c8063d512d2cdff8060fd4ab963c71245e0f6642",
+  "patched": "32b69b3d9ac6446bbae6549ebba214a9a182cd84b9d435be7258acd7143d25f6"
+ }
+}

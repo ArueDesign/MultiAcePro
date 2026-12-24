@@ -1,0 +1,47 @@
+name: Hardware report
+description: Tell us that a combination of printer firmware and units works, or does not.
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        MultiAce Pro was tested on one printer with one ACE 2 Pro. Reports about two to four units and other unit types help everyone.
+        Issues are public. Please leave out private data.
+  - type: input
+    id: printer
+    attributes:
+      label: Firmware of the printer
+      placeholder: Stock 2.1.2, or Extended Firmware 2.1.2-paxx12-25
+    validations:
+      required: true
+  - type: textarea
+    id: units
+    attributes:
+      label: Units, their firmware and how they are connected
+      placeholder: "2 x ACE 2 Pro, 1.1.60O, one cable each into a powered USB hub"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MultiAce Pro version
+      placeholder: 2.00.1
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What worked?
+      options:
+        - label: Installation with the install line
+        - label: All units found
+        - label: ACE firmware update
+        - label: Bambu Lab tags read on insert
+        - label: OpenSpool or Anycubic tags read
+        - label: Writing a tag
+        - label: Load and unload
+        - label: A print with filament swaps
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did not work, or what should others know?

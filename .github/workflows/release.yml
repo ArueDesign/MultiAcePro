@@ -1,0 +1,81 @@
+name: Release
+
+# Pushing a tag such as v2.00.1 runs all tests, builds the archive and
+# publishes a release. install.sh and the update button in the page look for
+# exactly these two files: multiace-<tag>.tar.gz and multiace-<tag>.tar.gz.sha256
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The tag must be the version in the source
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v$(cat multiace/VERSION)" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match multiace/VERSION ($(cat multiace/VERSION))"
+            exit 1
+          fi
+      - run: scripts/build-release.sh dist
+      - name: Built twice, the same archive
+        run: |
+          scripts/build-release.sh dist2
+          cmp "dist/multiace-$GITHUB_REF_NAME.tar.gz" "dist2/multiace-$GITHUB_REF_NAME.tar.gz"
+          cd dist && sha256sum -c "multiace-$GITHUB_REF_NAME.tar.gz.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      # GitHub's own command line tool only: no action runs in the one job
+      # that may write releases.
+      - name: Fetch the built files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name release --dir dist
+          cd dist && sha256sum -c "multiace-$GITHUB_REF_NAME.tar.gz.sha256"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<EOF
+          Install, update or repair, in a root SSH session on the printer:
+
+              curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
+
+          What changed: [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)
+          EOF
+          set -- --verify-tag --title "MultiAce Pro ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          case "$GITHUB_REF_NAME" in *-pre*) set -- "$@" --prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" "$@" \
+            "dist/multiace-$GITHUB_REF_NAME.tar.gz" \
+            "dist/multiace-$GITHUB_REF_NAME.tar.gz.sha256"

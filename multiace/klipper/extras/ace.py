@@ -34,7 +34,7 @@ from .ace_spool import (SpoolMixin, SPOOLLINK_RESOLVE_METHOD,
                         SPOOLLINK_STARTUP_CHECK_DELAY)
 from .ace_resistance import ResistanceMixin, RESISTANCE_STRIKE_CLEAR_READS
 
-MULTIACE_VERSION = "2.00"
+MULTIACE_VERSION = "2.00.1"
 # Virtual slicer tools: T4..T31 (stock LOGICAL_EXTRUDER_NUM is 32). T0-T3
 # are the heads as loaded; tool n >= 4 = ACE (n-4)//4, slot (n-4)%4 (the
 # same numbering BMCU-Klipper uses on the U1).
@@ -115,6 +115,8 @@ FW_FLASH_ENGINES = ('iap_v1', 'ota_v2', 'ace2k')
 # The former shipped value of [ace] update_url_base (static mirror);
 # read as unset so updates come from GitHub.
 LEGACY_UPDATE_URL_BASE = 'https://postapocalyptic-diy.com/software/updates'
+# Releases of this fork. [ace] update_repo in ace.cfg overrides it.
+DEFAULT_UPDATE_REPO = 'ArueDesign/MultiAcePro'
 
 
 def compute_core_sha1(extras_dir=None):
@@ -311,6 +313,8 @@ INSERT_GRAB_MM = 20            # let the pull-in demonstrably take ~2cm
                                # before braking (an insert that never moves
                                # feels dead - the grab acknowledges it)
 INSERT_GRAB_WAIT_S = 8.0       # max wait for that fresh grab to show
+INSERT_BLIP_WAIT_S = 2.0       # paused print, loaded lane: a real pull-in shows
+                               # within this time, else it was a blip
 INSERT_DEPTH_MAX = 2000        # a verified abort never sits deeper than the
                                # firmware's own pull-in (~1650, the same bound
                                # the grab detection uses). A decoder value
@@ -1543,7 +1547,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         self._v2_assist_confirm_time = config.getfloat(
             'v2_assist_confirm_time', 0.5, minval=0.0, maxval=5.0)
 
-        self._update_repo = config.get('update_repo', 'decay71/multiACE').strip()
+        self._update_repo = (config.get('update_repo', '').strip()
+                             or DEFAULT_UPDATE_REPO)
         self._update_prerelease = config.getboolean('update_prerelease', False)
 
         # Online updates come from the GitHub releases. The old shipped
@@ -5968,7 +5973,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             logging.exception('[multiACE] [insert-read]')
         finally:
             self._insert_read_running.discard(key)
-        if loaded:
+        if loaded is True:
             return
         try:
             self._pre_load(slot)
@@ -5992,14 +5997,10 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         finally:
             self._insert_read_running.discard(key)
 
-    def _insert_on_loaded_lane(self, idx, slot, depth='auto'):
-        """True when the lane's filament sits in a toolhead (or is staged
-        for one): such an 'insert' is a presence blip, not a new spool, and
-        the sweep would pull the strand out of a cold head. The unit's own
-        pull-in is stopped, nothing else moves. A head whose sensor reads
-        clear (spool ran out, new one inserted) is not in the way; a sensor
-        that cannot be read counts as loaded."""
-        why = None
+    def _head_with_lane(self, idx, slot):
+        """The head that holds this lane's filament, or None. A head whose
+        sensor reads clear (spool ran out, new one inserted) does not count;
+        a sensor that cannot be read counts as loaded."""
         for head in self._get_heads_for_ace_slot(idx, slot):
             try:
                 sensor = self.printer.lookup_object(
@@ -6009,15 +6010,83 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             except Exception:
                 clear = False
             if not clear:
-                why = 'filament is in head %d' % self._disp(head)
-                break
+                return head
+        return None
+
+    def _ask_slot_status(self, idx, slot):
+        """The unit's slot_status, asked now: the one of the last heartbeat
+        can be older than an insert. None without an answer, or when the
+        unit does not report it. Blocks like _read_decoder, but shorter:
+        without an answer the stop must not come much later."""
+        if not self._cap(idx, 'has_slot_status_truth'):
+            return None
+        box = {'st': None, 'done': False}
+        def _cb(self, response, _b=box, _slot=slot):
+            _b['done'] = True
+            for s in ((response or {}).get('result') or {}).get('slots') or []:
+                if s.get('index') == _slot:
+                    _b['st'] = s.get('slot_status')
+        try:
+            self.send_request_to(idx, {'method': 'get_status'}, _cb)
+        except Exception:
+            return None
+        deadline = self.reactor.monotonic() + 0.3
+        while not box['done'] and self.reactor.monotonic() < deadline:
+            self.reactor.pause(self.reactor.monotonic() + 0.02)
+        return box['st']
+
+    def _stop_hits_print(self, idx, slot):
+        """True when a stop_feed_filament would stop the feed assist of a
+        running print: the lane's filament is in a head and the unit itself
+        says 'assisting' for it right now. Its own pull-in of a new spool
+        shows as 'preloading' (see _armed_slot_for_ace). Anything else, also
+        no answer, is False: the stop is sent as in v2.00."""
+        return (self._is_actively_printing()
+                and self._head_with_lane(idx, slot) is not None
+                and self._ask_slot_status(idx, slot) == 'assisting')
+
+    def _insert_is_blip(self, idx, slot):
+        """True when the unit reports no pull-in of its own on this lane for
+        INSERT_BLIP_WAIT_S and is at rest or in feed assist at the end. The
+        time is needed: the pull-in starts a moment after the insert. Without
+        an answer at the end it counts as a real insert."""
+        end = self.reactor.monotonic() + INSERT_BLIP_WAIT_S
+        while True:
+            st = self._ask_slot_status(idx, slot)
+            if st in V2_ACTIVE_MOTION_STATES:
+                return False
+            if self.reactor.monotonic() >= end:
+                return st in ('ready', 'assisting')
+            self.reactor.pause(self.reactor.monotonic() + 0.4)
+
+    def _insert_on_loaded_lane(self, idx, slot, depth='auto'):
+        """True when the lane's filament sits in a toolhead (or is staged
+        for one): such an 'insert' is a presence blip, not a new spool, and
+        the sweep would pull the strand out of a cold head. The unit's own
+        pull-in is stopped, nothing else moves.
+
+        A print that is paused (or has just started) gets no stop here, as
+        in v2.00. When the unit does pull in, it is a real new spool behind
+        the old tail: 'preload', and only the pre-load of the active unit
+        follows, as in v2.00. The lane is not read, even when the print has
+        ended in the meantime."""
+        head = self._head_with_lane(idx, slot)
+        why = (None if head is None
+               else 'filament is in head %d' % self._disp(head))
         if why is None and self._lane_in_use(idx, slot) == 'slot is bg-staged':
             why = 'slot is bg-staged'
         if why is None:
             return False
+        ps = self.printer.lookup_object('print_stats', None)
+        in_print = (getattr(ps, 'state', '') or '').lower() \
+            in ('printing', 'paused')
+        if (depth == 'auto' and in_print
+                and not self._insert_is_blip(idx, slot)):
+            return 'preload'
         logging.info('[multiACE] [insert-read] MMU %d slot %d reported an '
                      'insert but %s - no read, no pre-load' % (idx, slot, why))
-        if depth == 'auto' and not self._cap(idx, 'host_tag_session'):
+        if (depth == 'auto' and not in_print
+                and not self._cap(idx, 'host_tag_session')):
             self._insert_verified_abort(idx, slot)
         return True
 
@@ -6282,7 +6351,10 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         -> aborted, return the pulled-in depth (decoder units ~ mm). If the
         abort cannot be pinned within INSERT_ABORT_VERIFY_S, fall back to
         waiting for the procedure to FINISH (slot 'ready') and return None
-        - the tip is then already parked at the stock net depth."""
+        - the tip is then already parked at the stock net depth. A stop
+        that would hit the feed assist of a running print is left out, and
+        the watch goes on. When the last movement was feed assist, there is
+        no pull-in depth: return None."""
         # Already-completed procedure (a QUEUED insert waited past it, or a
         # very late detection): rfid is set, or the decoder still shows the
         # retract phase's NEGATIVE count. The spool is parked at stock net
@@ -6350,7 +6422,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                          'stock net depth anyway' % (idx, slot))
             return None
         last = self._read_decoder(idx, slot)
-        self._stop_feeding(slot, idx=idx)
+        spared = self._stop_hits_print(idx, slot)
+        if not spared:
+            self._stop_feeding(slot, idx=idx)
         frozen = 0
         deadline = self.reactor.monotonic() + INSERT_ABORT_VERIFY_S
         while self.reactor.monotonic() < deadline and frozen < 3:
@@ -6362,11 +6436,15 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 # The procedure moved past our stop - it was running (or
                 # started after the no-op stop). Brake again, mid-motion
                 # grips.
-                self._stop_feeding(slot, idx=idx)
+                spared = self._stop_hits_print(idx, slot)
+                if not spared:
+                    self._stop_feeding(slot, idx=idx)
                 frozen = 0
             else:
                 frozen += 1
             last = d
+        if spared:
+            return None
         if frozen >= 3:
             if last is not None and last < 0:
                 # Froze on the RETRACT phase's negative count - the

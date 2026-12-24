@@ -109,7 +109,24 @@ log() {
     echo "$_line"
     { echo "$_line" >> "$LOGFILE"; } 2>/dev/null || true
 }
-log "=== multiACE Installation ==="
+# The page server writes the ACE firmware. Stopping it in the middle of that
+# leaves the unit half written.
+ace_flash_running() {
+    for _path in /api/acefw/status /api/acefw/auto/status; do
+        _url="http://127.0.0.1:7126$_path"
+        if command -v curl >/dev/null 2>&1; then
+            _st="$(curl -sf -m 5 "$_url" 2>/dev/null || true)"
+        else
+            _st="$(wget -q -T 5 -O - "$_url" 2>/dev/null || true)"
+        fi
+        case "$(printf '%s' "$_st" | tr -d ' ')" in
+            *'"state":"releasing"'*|*'"state":"flashing"'*|*'"state":"resuming"'*|\
+            *'"state":"preparing"'*|*'"state":"waiting"'*) return 0 ;;
+        esac
+    done
+    return 1
+}
+log "=== MultiAce Pro installation ==="
 log "Install from: $INSTALL_DIR"
 log "Klipper extras: $EXTRAS_DIR"
 log "Klipper kinematics: $KINEMATICS_DIR"
@@ -201,7 +218,6 @@ if [ -f "$CONFIG_DIR/ace.cfg" ] && [ ! -f "$CONFIG_DIR/ace_pre_multiace.cfg" ]; 
     log "  Backed up ace.cfg -> ace_pre_multiace.cfg"
 fi
 log "Installing multiACE files..."
-cp "$INSTALL_DIR/klipper/extras/ace.py" "$EXTRAS_DIR/ace.py"
 cp "$INSTALL_DIR/klipper/extras/ace_macro_layout.py" "$EXTRAS_DIR/ace_macro_layout.py"
 cp "$INSTALL_DIR/klipper/extras/ace_protocol.py" "$EXTRAS_DIR/ace_protocol.py"
 cp "$INSTALL_DIR/klipper/extras/ace_protocol_v1.py" "$EXTRAS_DIR/ace_protocol_v1.py"
@@ -236,6 +252,11 @@ cp "$INSTALL_DIR/klipper/extras/ace_settings.py" "$EXTRAS_DIR/ace_settings.py"
 cp "$INSTALL_DIR/klipper/extras/ace_unit.py" "$EXTRAS_DIR/ace_unit.py"
 cp "$INSTALL_DIR/klipper/extras/ace_bus_v2.py" "$EXTRAS_DIR/ace_bus_v2.py"
 cp "$INSTALL_DIR/klipper/extras/ace_drivers.py" "$EXTRAS_DIR/ace_drivers.py"
+# ace.py last and in one step: it carries the version number, so a copy that
+# stopped half way (disk full) is not taken for the new version.
+cp "$INSTALL_DIR/klipper/extras/ace.py" "$EXTRAS_DIR/ace.py.new" \
+    && mv -f "$EXTRAS_DIR/ace.py.new" "$EXTRAS_DIR/ace.py" \
+    || { rm -f "$EXTRAS_DIR/ace.py.new"; log "ERROR: ace.py could not be copied"; exit 1; }
 chmod 644 "$EXTRAS_DIR/ace.py" "$EXTRAS_DIR/ace_macro_layout.py" "$EXTRAS_DIR/ace_protocol.py" "$EXTRAS_DIR/ace_protocol_v1.py" "$EXTRAS_DIR/ace_protocol_v2.py" "$EXTRAS_DIR/ace_protocol_cfs.py" "$EXTRAS_DIR/ace_protocol_ace2k.py" "$EXTRAS_DIR/filament_feed_ace.py" "$EXTRAS_DIR/filament_switch_sensor_ace.py" "$EXTRAS_DIR/ace_bg_swap.py" "$EXTRAS_DIR/ace_tipform.py" "$EXTRAS_DIR/ace_rc522.py" "$EXTRAS_DIR/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_resistance.py" "$EXTRAS_DIR/ace_display.py" "$EXTRAS_DIR/ace_spool.py" "$EXTRAS_DIR/ace_swap.py" "$EXTRAS_DIR/ace_settings.py" "$EXTRAS_DIR/ace_unit.py" "$EXTRAS_DIR/ace_drivers.py" "$EXTRAS_DIR/ace_bus_v2.py"
 log "  Klipper extras installed"
 cp "$INSTALL_DIR/klipper/kinematics/extruder_ace.py" "$KINEMATICS_DIR/extruder_ace.py"
@@ -305,6 +326,7 @@ NEW_CFG="$INSTALL_DIR/config/extended/ace.cfg"
 ACTIVE_CFG="$CONFIG_DIR/ace.cfg"
 MERGER="$INSTALL_DIR/tools/merge_ace_cfg.py"
 ACE_CFG_MERGED=0
+ACE_CFG_KEPT=0
 if [ "$KEEP_CONFIG" -eq 1 ] && [ -f "$ACTIVE_CFG" ]; then
     log "  ace.cfg kept (--keep-config)"
 elif [ -f "$ACTIVE_CFG" ] && [ -f "$MERGER" ]; then
@@ -319,10 +341,13 @@ elif [ -f "$ACTIVE_CFG" ] && [ -f "$MERGER" ]; then
         ACE_CFG_MERGED=1
         log "  ace.cfg merged with shipped defaults (backup: $backup)"
     else
+        # Never replace a user's settings with the defaults: keep the file
+        # and put the shipped one next to it.
         rm -f "$tmp_out"
-        cp "$NEW_CFG" "$ACTIVE_CFG"
-        chmod 644 "$ACTIVE_CFG"
-        log "  ace.cfg merge failed - clean install (backup: $backup)"
+        cp "$NEW_CFG" "$ACTIVE_CFG.new"
+        chmod 644 "$ACTIVE_CFG.new"
+        ACE_CFG_KEPT=1
+        log "  WARN: ace.cfg could not be merged - your file is kept, the new defaults are in $ACTIVE_CFG.new"
     fi
 else
     if [ -f "$ACTIVE_CFG" ]; then
@@ -510,6 +535,8 @@ verify_match "$INSTALL_DIR/klipper/kinematics/extruder_ace.py" \
              "$KINEMATICS_DIR/extruder_ace.py" "extruder_ace.py"
 if [ "$KEEP_CONFIG" -eq 1 ] && [ -f "$CONFIG_DIR/ace.cfg" ]; then
     log "  SKIP: ace.cfg (--keep-config, user edits preserved)"
+elif [ "$ACE_CFG_KEPT" -eq 1 ]; then
+    log "  SKIP: ace.cfg (kept, see the merge warning above)"
 elif [ "$ACE_CFG_MERGED" -eq 1 ]; then
     if [ -s "$CONFIG_DIR/ace.cfg" ]; then
         log "  OK:   ace.cfg (merged with user values)"
@@ -582,6 +609,12 @@ if [ "$INSTALL_WEB" = "1" ]; then
     cp -a "$WEB_SRC/frontend/." "$WEB_DEST/frontend/"
     cp "$INSTALL_DIR/tools/post_process_virtual_toolheads.py" "$WEB_DEST/backend/"
     cp "$INSTALL_DIR/tools/job_history.py" "$WEB_DEST/backend/"
+    # Command line tool for the ACE firmware (talks to the page's own API).
+    if [ -f "$INSTALL_DIR/tools/ace_firmware.py" ]; then
+        mkdir -p "$WEB_DEST/tools"
+        cp "$INSTALL_DIR/tools/ace_firmware.py" "$WEB_DEST/tools/"
+        chmod 755 "$WEB_DEST/tools/ace_firmware.py"
+    fi
     if [ -d "$INSTALL_DIR/i18n" ]; then
         cp -a "$INSTALL_DIR/i18n/." "$WEB_DEST/i18n/"
     fi
@@ -707,6 +740,8 @@ PYEOF
         # PID, S98's pidfile stays valid) once the updater returns. A
         # stop/start here would kill the caller mid-request.
         log "  Web update: the backend restarts itself after the install"
+    elif ace_flash_running; then
+        log "  WARN: the firmware of an ACE unit is being updated - the page is not restarted and keeps the old program until the next start"
     elif [ "$IS_ROOT" = "1" ] && [ -x "$INITD_SCRIPT" ]; then
         "$INITD_SCRIPT" stop  >>"$LOGFILE" 2>&1 || true
         "$INITD_SCRIPT" start >>"$LOGFILE" 2>&1 || log "  WARN: start failed - see $LOGFILE"

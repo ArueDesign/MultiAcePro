@@ -1,7 +1,10 @@
 """An ACE 2 Pro on ACE2-Open as multiACE sees it: two RC522 readers behind the
 one-byte tunnel, cards that ride on turning spools, and a clock. Register
 level: what a card answers depends on the field, on its own ISO 14443 state
-and on the reader's Crypto1 bit, as on the chip."""
+and on the reader's Crypto1 bit, as on the chip.
+
+bambu_tag_dump.json and anycubic_ntag_dump.json are the tag dumps published
+in github.com/Simon-CR/ace2-pro-firmware-research (MIT)."""
 import hashlib
 import hmac
 import json

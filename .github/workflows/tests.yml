@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: Shell scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Syntax of everything that runs on the printer
+        run: |
+          dash -n install.sh
+          dash -n multiace/tools/multiace_update.sh
+          for f in multiace/install_multiace.sh multiace/uninstall_multiace.sh \
+                   multiace/config/extended/multiace/ace_mode_switch.sh; do bash -n "$f"; done
+      - name: shellcheck
+        run: |
+          shellcheck -S warning install.sh scripts/build-release.sh tests/install/run.sh
+          shellcheck -S error multiace/tools/multiace_update.sh
+      - name: Managed package and updater
+        run: |
+          for t in multiace/managed/tests/*.sh; do bash "$t"; done
+
+  python:
+    name: Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The reader tests compare with the first commit, the unchanged multiACE 2.00.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r multiace/web/backend/requirements.txt
+      - run: python -m compileall -q multiace
+      - name: Tests
+        run: |
+          bad=0
+          for t in multiace/managed/tests/test_*.py tests/acefw/test_*.py tests/reader/test_*.py; do
+            echo "::group::$t"
+            python "$t" || { bad=1; echo "::error file=$t::failed"; }
+            echo "::endgroup::"
+          done
+          exit $bad
+
+  installer:
+    name: Installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: tests/install/run.sh

@@ -291,6 +291,7 @@ class Labels(unittest.TestCase):
         self.assertEqual(self.state(UID)['tag_weight_g'], 1000)
 
 
+@unittest.skipUnless(load.SRC, 'multiACE v2.00 is not here (MULTIACE_SRC)')
 class Apply(unittest.TestCase):
     def tree(self, src=load.SRC):
         d = os.path.join(load.TMP, 'tree')

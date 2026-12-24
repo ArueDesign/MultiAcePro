@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1c1d1f">
-  <title>multiACE</title>
+  <title>MultiAce Pro</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="style-new.css">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="arue.css?v=3ca28e9531">
+  <link rel="stylesheet" href="arue.css?v=7676960864">
   <!-- Loading splash: visible from the first paint until app.js has the
        first printer state (hideSplash), so a reload - e.g. of a tab the
        browser discarded while it sat in the background - shows the logo
@@ -72,8 +72,9 @@
 <symbol id="i-reset" viewBox="0 0 24 24"><path d="M12 4l7 4v8l-7 4-7-4V8zM12 12l7-4M12 12v8M12 12L5 8"/></symbol>
 <symbol id="i-tag" viewBox="0 0 24 24"><path d="M6 8.500a6 6 0 0 0 0 7M9.500 6a10 10 0 0 0 0 12M18 8.500a6 6 0 0 1 0 7M14.500 6a10 10 0 0 1 0 12"/><circle cx="12" cy="12" r="1.400"/></symbol>
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19l1-4L15.5 5.500l3 3L9 18zM13.500 7.500l3 3"/></symbol>
+<symbol id="i-support" viewBox="0 0 24 24"><path d="M12 19.500S4.500 15 4.500 9.700A4 4 0 0 1 12 7.800a4 4 0 0 1 7.500 1.900C19.500 15 12 19.500 12 19.500z"/></symbol>
 </defs></svg>
-<div id="ma-splash" aria-hidden="true"><div class="ma-logo">multiACE</div><div class="ma-spin"></div></div>
+<div id="ma-splash" aria-hidden="true"><div class="ma-logo">MultiAce Pro</div><div class="ma-spin"></div></div>
 <script>
   // Backstop independent of app.js: if the app never got far enough to
   // drop the splash (Vue missing, setup threw), say so instead of spinning.
@@ -85,7 +86,7 @@
     if (sp) sp.remove();
     var msg = document.createElement("div");
     msg.style.cssText = "font-size:14px;max-width:32em;text-align:center;padding:0 16px";
-    msg.textContent = "The multiACE web UI did not start. Reload the page; if this stays, the browser console names the error.";
+    msg.textContent = "The MultiAce Pro page did not start. Reload the page; if this stays, the browser console names the error.";
     el.appendChild(msg);
   }, 10000);
 </script>
@@ -349,10 +350,11 @@
 
   <aside v-if="!panelMode" class="ma-side">
     <div class="ma-brand">
-      <img class="ma-mark" src="img/ace.webp" alt="" width="54" height="35">
-      <span class="ma-brand-t">multiACE<small :title="printerName ? t('ui.common.firmware') + ' ' + printerFw : null">{{ version }}<template v-if="printerName"> · {{ printerName }}</template></small></span>
+      <img v-if="$ma.pics" class="ma-mark" src="img/ace.webp" alt="" width="54" height="34" @error="$ma.pics = false">
+      <svg v-else class="ma-i ma-mark-i" aria-hidden="true"><use href="#i-devices"></use></svg>
+      <span class="ma-brand-t">MultiAce Pro<small :title="printerName ? t('ui.common.firmware') + ' ' + printerFw : null">{{ version }}<template v-if="printerName"> · {{ printerName }}</template></small></span>
     </div>
-    <div class="ma-nav" role="navigation" aria-label="Pages">
+    <div class="ma-nav" role="navigation" :aria-label="t('ui.nav.pages')">
       <div v-for="g in $ma.groups(navItems)" :key="g.key" class="ma-nav-g">
         <p v-if="g.label" class="ma-nav-h">{{ g.label }}</p>
         <button v-for="it in g.items" :key="it.key" type="button" :class="{active: tab===it.key}"
@@ -361,13 +363,15 @@
       </div>
     </div>
     <div class="ma-side-foot">
+      <a class="ma-foot-b" :href="$ma.links.support" target="_blank" rel="noopener noreferrer" :title="t('ui.support.title')">
+        <svg class="ma-i" aria-hidden="true"><use href="#i-support"></use></svg><span>{{ t('ui.support.button') }}</span></a>
       <button v-if="screenAvailable" type="button" class="ma-foot-b" :class="{active: screenPopout}" @click="toggleScreenPopout" :title="t('ui.dashboard.show_display_hint')">
         <svg class="ma-i" aria-hidden="true"><use href="#i-screen"></use></svg><span>{{ screenPopout ? t('ui.dashboard.hide_display') : t('ui.dashboard.show_display') }}</span></button>
       <button type="button" class="ma-foot-b" @click="setUiTheme(uiLight ? 'new' : 'light')" :title="t('ui.config.ui_theme')">
         <svg class="ma-i" aria-hidden="true"><use :href="uiLight ? '#i-moon' : '#i-sun'"></use></svg><span>{{ t('ui.config.ui_theme_' + (uiLight ? 'new' : 'light')) }}</span></button>
       <div class="ma-foot-row">
         <span class="conn" :class="connClass" role="status">{{ connText }}</span>
-        <select class="lang-select" :value="language" @change="setLanguage($event.target.value)" aria-label="Language">
+        <select class="lang-select" :value="language" @change="setLanguage($event.target.value)" :aria-label="t('ui.nav.language')">
           <option v-for="l in languages" :key="l.code" :value="l.code">{{ l.name }}</option>
         </select>
       </div>
@@ -376,7 +380,7 @@
   <div v-if="!panelMode" class="ma-top">
     <span class="conn ma-conn-m" :class="connClass" role="status">{{ connText }}</span>
     <h1>{{ $ma.title(navItems, tab) }}</h1>
-    <span class="ma-state" :class="'is-' + (state.printer_state || 'idle')">{{ $ma.stateLabel(state.printer_state) }}</span>
+    <span class="ma-state" :class="'is-' + (state.printer_state || 'idle')">{{ $ma.stateLabel(state.printer_state, t) }}</span>
     <input ref="uploadInput" type="file" accept=".gcode,.gco,.g"
            class="upload-input" @change="onUploadGcode($event.target.files)">
     <button class="ma-upload" type="button" @click="triggerUpload()" :disabled="uploading" :title="t('ui.upload.tooltip')">
@@ -385,7 +389,7 @@
       <span v-else>{{ t('ui.upload.in_progress') }}</span>
     </button>
   </div>
-  <div v-if="!panelMode" class="ma-tabbar" role="navigation" aria-label="Main pages">
+  <div v-if="!panelMode" class="ma-tabbar" role="navigation" :aria-label="t('ui.nav.main')">
     <button v-for="it in topItems" :key="it.key" type="button" :class="{active: topActive(it)}" @click="openNav(it)">
       <svg class="ma-i" aria-hidden="true"><use :href="$ma.icon(it.group || it.key)"></use></svg><span>{{ it.label }}</span></button>
   </div>
@@ -412,6 +416,17 @@
             :title="t('ui.inbox.dismiss')">&times;</button>
   </div>
   <main v-if="!panelMode">
+    <section v-if="$ma.supportCard(version, state.printer_state)" v-show="tab==='dashboard'" class="ma-support" aria-labelledby="ma-support-t">
+      <svg class="ma-i" aria-hidden="true"><use href="#i-support"></use></svg>
+      <div class="ma-support-t">
+        <h2 id="ma-support-t">{{ t('ui.support.title') }}</h2>
+        <p>{{ t('ui.support.text') }} <a :href="$ma.links.author" target="_blank" rel="noopener noreferrer">{{ t('ui.support.author') }}</a></p>
+      </div>
+      <div class="ma-support-b">
+        <a class="ma-btn main" :href="$ma.links.support" target="_blank" rel="noopener noreferrer" @click="$ma.supportDone(version)">{{ t('ui.support.button') }}</a>
+        <button type="button" class="ma-btn" @click="$ma.supportDone(version)">{{ t('ui.support.dismiss') }}</button>
+      </div>
+    </section>
     <section v-if="tab==='dashboard' && state.mode === 'normal'" class="normal-mode-hint">
       <h3>{{ t('ui.dashboard.normal_mode_title') }}</h3>
       <p>{{ t('ui.dashboard.normal_mode_msg') }}</p>
@@ -420,31 +435,39 @@
                 @click="setMode(m)">{{ m }}</button>
       </div>
     </section>
-    <section class="ma-dash" :class="{solo: !$ma.canStage || !$ma.stage}" v-show="tab==='dashboard' && state.mode !== 'normal'">
+    <section class="ma-dash" :class="{solo: !$ma.canStage || !$ma.stage, many: gridAces.length > 1}" v-show="tab==='dashboard' && state.mode !== 'normal'">
       <p v-if="loadError" class="error">{{ loadError }}</p>
       <div v-if="$ma.canStage" class="ma-stage" :class="{off: !$ma.stage}">
         <div class="ma-stage-bar">
-          <template v-for="ace in gridAces" :key="'f'+ace.idx">
-            <div class="ma-unit"><b>MMU {{ dispIdx(ace.idx) }}</b><span>{{ ace.connected === false ? t('ui.common.offline') : (ace.status || '') }}</span></div>
+          <!-- One unit: large readings. Two to four units: one short block per unit, in one row or two. -->
+          <template v-if="gridAces.length === 1" v-for="ace in gridAces" :key="'f'+ace.idx">
+            <div class="ma-unit"><b>MMU {{ dispIdx(ace.idx) }}</b><span>{{ ace.connected === false ? t('ui.common.offline') : $ma.stateLabel(ace.status, t) }}</span></div>
             <dl v-if="ace.connected !== false" class="ma-facts">
               <div v-if="ace.temp != null"><dt>{{ t('ui.dashboard.temp_pill') }}</dt><dd>{{ ace.temp }}<small>°C</small></dd></div>
-              <div v-if="typeof ace.humidity === 'number'"><dt>{{ $ma.L.humidity }}</dt><dd>{{ Math.round(ace.humidity) }}<small>%</small></dd></div>
-              <div v-if="aceDrying(ace)" class="hot"><dt>{{ $ma.L.dryer }}</dt><dd>{{ ace.dryer && ace.dryer.target_temp || '' }}<small>°C</small></dd></div>
+              <div v-if="typeof ace.humidity === 'number'"><dt>{{ t('ui.stage.humidity') }}</dt><dd>{{ Math.round(ace.humidity) }}<small>%</small></dd></div>
+              <div v-if="aceDrying(ace)" class="hot"><dt>{{ t('ui.dashboard.dryer') }}</dt><dd>{{ ace.dryer && ace.dryer.target_temp || '' }}<small>°C</small></dd></div>
             </dl>
           </template>
+          <div v-if="gridAces.length > 1" class="ma-units" :style="{'--n': gridAces.length}">
+            <div v-for="ace in gridAces" :key="'f'+ace.idx" class="ma-unit" :class="{off: ace.connected === false}"><b>MMU {{ dispIdx(ace.idx) }}</b>
+              <span>{{ ace.connected === false ? t('ui.common.offline') : $ma.stateLabel(aceDrying(ace) ? 'drying' : ace.status, t) }}</span>
+              <span v-if="ace.connected !== false" class="ma-unit-n">{{ [ace.temp != null ? ace.temp + ' °C' : '', typeof ace.humidity === 'number' ? Math.round(ace.humidity) + ' %rH' : ''].filter(Boolean).join(' · ') || ' ' }}</span></div>
+          </div>
           <dl class="ma-facts"><div><dt>{{ t('ui.dashboard.mode_pill') }}</dt><dd class="cap">{{ state.mode || '-' }}</dd></div>
-            <div v-if="/^(printing|paused)$/.test(state.printer_state || '')"><dt>{{ $ma.stateLabel(state.printer_state) }}</dt><dd>{{ Math.round($ma.progress) }}<small>%</small></dd></div></dl>
-          <button type="button" class="ma-stage-t" @click="$ma.toggleStage()" :aria-pressed="$ma.stage ? 'true' : 'false'">{{ $ma.stage ? $ma.L.hide : $ma.L.show }}<span>&nbsp;{{ $ma.L.picture }}</span></button>
+            <div v-if="/^(printing|paused)$/.test(state.printer_state || '')"><dt>{{ $ma.stateLabel(state.printer_state, t) }}</dt><dd>{{ Math.round($ma.progress) }}<small>%</small></dd></div></dl>
+          <button type="button" class="ma-stage-t" @click="$ma.toggleStage()" :aria-pressed="$ma.stage ? 'true' : 'false'"><span>{{ t($ma.stage ? 'ui.stage.hide' : 'ui.stage.show') }}</span><b aria-hidden="true">{{ t($ma.stage ? 'ui.stage.hide_s' : 'ui.stage.show_s') }}</b></button>
         </div>
         <div v-show="$ma.stage" class="ma-stage-view" id="maStage">
-          <div class="ma-rigbox">
+          <div class="ma-rigbox" :style="{'--ar': $ma.ar}">
             <div class="ma-pic" v-once></div>
             <template v-for="ace in gridAces" :key="'l'+ace.idx">
-              <button v-for="slot in ace.slots" :key="'l'+ace.idx+'_'+slot.idx" type="button" class="ma-hit" :style="$ma.spots['s'+ace.idx+'_'+slot.idx] || {display: 'none'}"
-                      :title="slotTitle(ace, slot)" @click="openPicker(ace, slot)"><span>{{ dispIdx(slot.idx) }}<em>{{ slot.material ? slot.material : (slot.state === 'empty' ? t('ui.common.empty') : '?') }}</em></span></button>
+              <span v-if="gridAces.length > 1 && !$ma.whole" class="ma-tag" :style="$ma.spots['n'+ace.idx] || {display: 'none'}"><b>MMU {{ dispIdx(ace.idx) }}</b></span>
+              <button v-if="$ma.whole" type="button" class="ma-hit ma-hit-u" :style="$ma.spots['u'+ace.idx] || {display: 'none'}" @click="$ma.toUnit(ace.idx)"><span>MMU {{ dispIdx(ace.idx) }}</span></button>
+              <button v-else v-for="slot in ace.slots" :key="'l'+ace.idx+'_'+slot.idx" type="button" class="ma-hit" :style="$ma.spots['s'+ace.idx+'_'+slot.idx] || {display: 'none'}"
+                      :title="slotTitle(ace, slot)" :aria-label="slotTitle(ace, slot)" @click="openPicker(ace, slot)"><span>{{ dispIdx(slot.idx) }}<em>{{ slot.material ? slot.material : (slot.state === 'empty' ? t('ui.common.empty') : '?') }}</em></span></button>
             </template>
             <button v-for="h in state.toolheads" :key="'h'+h.idx" type="button" class="ma-hit ma-hit-h" :class="{bad: h.load_failed, op: toolheadOps[h.idx]}" :style="$ma.spots['h'+h.idx] || {display: 'none'}"
-                    :title="'T' + dispIdx(h.idx) + ' ' + $ma.headText(h, toolheadOps[h.idx], t)" @click="$ma.pick('h'+h.idx)"><span>T{{ dispIdx(h.idx) }}<em>{{ $ma.headText(h, toolheadOps[h.idx], t) }}</em></span></button>
+                    :title="'T' + dispIdx(h.idx) + ' ' + $ma.headText(h, toolheadOps[h.idx], t)" :aria-label="'T' + dispIdx(h.idx) + ' ' + $ma.headText(h, toolheadOps[h.idx], t)" @click="$ma.pick('h'+h.idx)"><span>T{{ dispIdx(h.idx) }}<em>{{ $ma.headText(h, toolheadOps[h.idx], t) }}</em></span></button>
           </div>
         </div>
       </div>
@@ -473,7 +496,7 @@
                dimmed and says offline. null = older backend, shown as before. -->
           <!-- Head mode: a connected ACE no head is wired to shows dimmed
                and inert behind a "not assigned" tag. -->
-          <article v-for="ace in gridAces" :key="ace.idx" class="ace-card"
+          <article v-for="ace in gridAces" :key="ace.idx" class="ace-card" :id="'ma-ace-' + ace.idx" tabindex="-1"
                    :class="{primary: ace.idx === state.active_device,
                             clickable: ace.idx !== state.active_device && ace.connected !== false && !ace._unwired,
                             offline: ace.connected === false,
@@ -501,7 +524,7 @@
                 <span v-if="typeof ace.humidity === 'number'" class="ace-humidity">
                   · {{ Math.round(ace.humidity) }} %rH
                 </span>
-                <span v-if="ace.status" class="ace-state-text"> · {{ ace.status }}</span>
+                <span v-if="ace.status" class="ace-state-text"> · {{ $ma.stateLabel(ace.status, t) }}</span>
                 </template>
               </span>
               <span class="ace-card-actions" @click.stop>
@@ -3054,7 +3077,7 @@ reboot</pre>
         </div>
         <div class="update-row">
           <span class="muted">{{ t('ui.config.update_current') }}:</span>
-          <strong>{{ updateState.current || '?' }}</strong>
+          <strong>{{ updateState.current || version || '?' }}</strong>
         </div>
         <div class="update-row">
           <span class="muted">{{ t('ui.config.update_latest') }}:</span>
@@ -3083,10 +3106,55 @@ reboot</pre>
         </div>
         <pre v-if="updateState.log" class="update-log">{{ updateState.log }}</pre>
       </div>
+      <h3>{{ t('ui.about.title') }}</h3>
+      <div class="about-card">
+        <div class="about-head">
+          <img v-if="$ma.pics" src="img/ace.webp" alt="" width="92" height="58">
+          <div><strong>MultiAce Pro</strong><span>{{ version }}</span></div>
+          <a class="ma-btn main" :href="$ma.links.support" target="_blank" rel="noopener noreferrer"><svg class="ma-i" aria-hidden="true"><use href="#i-support"></use></svg>{{ t('ui.support.title') }}</a>
+        </div>
+        <dl class="about-list">
+          <div><dt>{{ t('ui.about.source') }}</dt><dd><a :href="$ma.links.repo" target="_blank" rel="noopener noreferrer">github.com/ArueDesign/MultiAcePro</a></dd></div>
+          <div><dt>{{ t('ui.about.based') }}</dt><dd><a :href="$ma.links.base" target="_blank" rel="noopener noreferrer">{{ t('ui.about.based_on') }}</a> <a :href="$ma.links.author" target="_blank" rel="noopener noreferrer">{{ t('ui.support.author') }}</a></dd></div>
+          <div><dt>{{ t('ui.about.credits') }}</dt><dd>{{ t('ui.about.credits_text') }} <a :href="$ma.links.credits" target="_blank" rel="noopener noreferrer">{{ t('ui.about.credits_all') }}</a></dd></div>
+          <div><dt>{{ t('ui.about.license') }}</dt><dd><a :href="$ma.links.license" target="_blank" rel="noopener noreferrer">GPL-3.0</a> {{ t('ui.about.license_text') }}</dd></div>
+        </dl>
+        <p class="muted small">{{ t('ui.about.independent') }}</p>
+      </div>
     </section>
     <section v-show="tab==='devices'" class="nt-config-tab nt-devices-tab">
       <div class="nt-devices">
         <h3>{{ t('ui.config.devices') }}</h3>
+        <!-- The guided firmware update for all ACE 2 Pro units (/api/acefw/auto). The single-unit
+             controls for files and other versions stay on each device card below. -->
+        <section v-if="fwAuto.data" class="fw-card" aria-labelledby="fw-title">
+          <div class="fw-head">
+            <div>
+              <h4 id="fw-title">{{ t('ui.fw.title') }}</h4>
+              <p>{{ t('ui.fw.intro', {target: fwAuto.data.target}) }}</p>
+            </div>
+            <button type="button" class="ma-btn main" :disabled="!fwUpdatable.length || fwRunning || firmwareWorking || isPrinting" @click="fwUpdate()">{{ t('ui.fw.update') }}</button>
+          </div>
+          <ul class="fw-list">
+            <li v-for="u in fwRows" :key="u.ace" :class="'is-' + u.view">
+              <strong>MMU {{ dispIdx(u.ace) }}</strong>
+              <span class="fw-model">{{ u.model }}<template v-if="u.version"> · {{ u.version }}</template></span>
+              <span class="fw-state">{{ u.text }}</span>
+              <p v-if="u.hint" class="fw-hint">{{ u.hint }}</p>
+              <progress v-if="u.view === 'active'" max="100" :value="u.pct" :aria-label="'MMU ' + dispIdx(u.ace) + ' ' + u.text"></progress>
+            </li>
+          </ul>
+          <p class="fw-sum" :class="{bad: fwSummary.bad}" role="status">{{ fwSummary.text }}</p>
+          <div class="fw-foot">
+            <details v-if="fwStockUnits.length && !fwRunning" class="fw-back">
+              <summary>{{ t('ui.fw.back') }}</summary>
+              <p>{{ t('ui.fw.back_text', {stock: fwAuto.data.stock}) }}</p>
+              <div><button v-for="u in fwStockUnits" :key="u.ace" type="button" class="ma-btn" :disabled="firmwareWorking || isPrinting" @click="fwBack(u.ace)">MMU {{ dispIdx(u.ace) }}</button></div>
+            </details>
+            <a :href="$ma.links.fw" target="_blank" rel="noopener noreferrer">{{ t('ui.config.acefw_guide') }}</a>
+            <button v-if="!fwRunning" type="button" class="fw-again" :disabled="fwAuto.loading" @click="fwLoad()">{{ t('ui.fw.again') }}</button>
+          </div>
+        </section>
         <section v-if="acefwStatusVisible && !acefwProgressRow" class="acefw-progress acefw-progress-fallback"
                  :class="{'acefw-progress-complete': acefwStatusComplete, 'acefw-progress-error': acefwStatusBad}"
                  aria-labelledby="acefw-progress-title">
@@ -3186,7 +3254,7 @@ reboot</pre>
                     {{ project.name }}
                   </label>
                 </fieldset>
-                <a v-if="!acefwIsV1" class="small" href="https://github.com/decay71/multiACE/blob/main/multiace/docs/ACE2_FLASH.md"
+                <a v-if="!acefwIsV1" class="small" :href="$ma.links.flash"
                    target="_blank" rel="noopener">{{ t('ui.config.acefw_guide') }}</a>
                 <div class="acefw-source-content">
                   <section v-if="!acefwProject" class="acefw-option">
@@ -3197,7 +3265,7 @@ reboot</pre>
                       <summary>{{ t('ui.config.acefw_supported_files') }}</summary>
                       <ul><li v-for="name in acefwSupportedFiles" :key="name"><code>{{ name }}</code></li></ul>
                     </details>
-                    <a v-if="acefwIsV1" class="small" href="https://github.com/decay71/multiACE/blob/main/multiace/docs/GEN1_FLASH.md"
+                    <a v-if="acefwIsV1" class="small" :href="$ma.links.flash1"
                        target="_blank" rel="noopener">{{ t('ui.config.acefw_guide') }}</a>
                   </section>
                   <section v-else :key="acefwProject.id" class="acefw-option">
@@ -4819,7 +4887,7 @@ reboot</pre>
      unmounted HTML skeleton whenever unpkg.com was unreachable. -->
 <script src="vendor/vue.global.prod.js"></script>
 <script src="gcode_preview.js"></script>
-<script src="arue-ui.js?v=370c68003f"></script>
+<script src="arue-ui.js?v=4e7d43af5f"></script>
 <script src="app.js"></script>
 </body>
 </html>

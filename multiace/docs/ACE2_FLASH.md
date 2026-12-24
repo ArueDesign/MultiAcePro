@@ -1,5 +1,9 @@
 # ACE 2 Pro firmware flashing
 
+For the one-step update of MultiAce Pro see
+[ACE firmware](../../docs/ACE-FIRMWARE.md). This page describes the single
+steps.
+
 An ACE 2 Pro can run one of three firmwares with multiACE. All of them are
 flashed from the web UI: **Config, Devices, ACE firmware**. This page says
 what each one is, where it comes from and how to get from one to another.
@@ -86,10 +90,14 @@ A unit that runs ace2k only takes stock 1.1.31 back, not 1.1.34.
   hand, with the stock 1.1.31 `.bin` or an ace2k image:
 
   ```bash
-  python3 /home/lava/multiace_web/backend/vendor/ace2k_flash.pyz --port /dev/serial/by-path/<port of the unit> <image>
+  HOME=/home/lava python3 /home/lava/multiace_web/backend/vendor/ace2k_flash.pyz --version 1.1.31 --port /dev/serial/by-path/<port of the unit> <stock 1.1.31 image>
   ```
 
-  Then start Klipper again.
+  For an ace2k image leave out `--version 1.1.31`; it carries its own
+  version. Then start Klipper again. The commands that stop and start
+  Klipper on the U1, and the place where the one-step update keeps the
+  stock file, are in
+  [ACE firmware](../../docs/ACE-FIRMWARE.md#when-something-goes-wrong).
 
 ## Credits
 

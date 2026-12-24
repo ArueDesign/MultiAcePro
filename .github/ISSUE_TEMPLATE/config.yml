@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/ArueDesign/MultiAcePro/blob/main/docs/TROUBLESHOOTING.md
+    about: Most problems with the installation, the page, tags and USB are explained here.
+  - name: multiACE wiki
+    url: https://github.com/decay71/multiACE/wiki
+    about: Everyday use of the functions that come from the original multiACE.

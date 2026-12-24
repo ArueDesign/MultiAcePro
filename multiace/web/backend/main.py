@@ -53,6 +53,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
+import acefw_auto
 import preflight_core
 from i18n_path import resolve_i18n_dir
 
@@ -264,11 +265,19 @@ ACE_OBJECTS = [
     "print_task_config",
     "print_stats",
     "idle_timeout",
+    "toolhead",
     # optional background-swap module; an unregistered object queries as {}
     "ace_bg_swap",
     # optional per-material tip-forming module (same {} semantics)
     "ace_tipform",
 ]
+
+def _active_head(status: dict) -> int | None:
+    """Index of the extruder that is active in Klipper's toolhead object
+    (extruder = 0, extruderN = N), None when it is not known."""
+    m = re.fullmatch(r"extruder([1-9][0-9]*)?", str(
+        (status.get("toolhead") or {}).get("extruder") or ""))
+    return int(m[1] or 0) if m else None
 
 def _slot_state_name(v: Any) -> str:
     if v is None:
@@ -989,6 +998,7 @@ def _parse_state(status: dict) -> dict:
         "swap_in_progress":   bool(ace.get("swap_in_progress", False)),
         "aces":               aces_out,
         "toolheads":          toolheads,
+        "active_head":        _active_head(status),
         "wiring":             wiring,
         "save_variables":     sv_vars,
         # Background-swap module ([ace_bg_swap]). Klipper answers {} for an
@@ -2170,6 +2180,9 @@ def _read_display_index_base() -> int:
 
 # Former shipped [ace] update_url_base (static mirror), read as unset.
 _LEGACY_UPDATE_URL_BASE = "https://postapocalyptic-diy.com/software/updates"
+# Releases of this fork; [ace] update_repo in ace.cfg overrides it (ace.py
+# has the same default).
+_DEFAULT_UPDATE_REPO = "ArueDesign/MultiAcePro"
 
 
 def _read_update_cfg() -> dict[str, str]:
@@ -2177,7 +2190,7 @@ def _read_update_cfg() -> dict[str, str]:
     ace.cfg so the Web backend uses the same source as the gcode
     ACE_UPDATE_* commands. Falls back to defaults if the cfg isn't
     parseable or keys are missing."""
-    repo = "decay71/multiACE"
+    repo = _DEFAULT_UPDATE_REPO
     prerelease = "0"
     url_base = ""
     try:
@@ -2353,8 +2366,14 @@ async def update_status() -> dict:
         "owner": "platform" if MULTIACE_MANAGED else "multiACE",
     }
 
+# True while an update is installed and until this process is replaced: no
+# ACE firmware run may start in this time.
+_update_running = False
+
+
 @app.post("/api/update/apply")
 async def update_apply(force: bool = False) -> dict:
+    global _update_running
 
     if MULTIACE_MANAGED:
         raise HTTPException(
@@ -2372,17 +2391,37 @@ async def update_apply(force: bool = False) -> dict:
     args = ["apply"]
     if force:
         args.append("--force")
-    result = await _run_update_script(args, timeout=600.0)
-    if result.get("ok") and any(
-            l.startswith("done") for l in result.get("status_lines", [])):
+    if _update_running:
+        raise HTTPException(409, "An update is already being installed.")
+    if _acefw_running():
+        raise HTTPException(409, _ACEFW_LOCKED_MSG)
+    _update_running = True              # no await since the two checks
+    done = False
+    try:
+        result = await _run_update_script(args, timeout=600.0)
+        done = bool(result.get("ok")) and any(
+            l.startswith("done") for l in result.get("status_lines", []))
+    finally:
+        _update_running = done
+    if done:
         # The installer replaced our own files; the init script cannot be
         # driven from a lava-owned instance and SIGTERM without a restart
         # left the web dead (HW 2026-10-10). Re-exec this very process
         # with its own command line: same PID (S98's pidfile stays valid),
         # works as root and as lava. Delayed so the response gets out.
         result["web_restart"] = True
-        asyncio.get_running_loop().call_later(1.5, _self_reexec)
+        asyncio.get_running_loop().call_later(1.5, _restart_after_update)
     return result
+
+def _restart_after_update() -> None:
+    """Never in the middle of a firmware write: the unit would stay in its
+    bootloader. Then wait for its end."""
+    global _update_running
+    if _acefw_running():
+        asyncio.get_running_loop().call_later(2.0, _restart_after_update)
+        return
+    _self_reexec()
+    _update_running = False             # only reached when it failed
 
 def _self_reexec() -> None:
     """Replace this process with a fresh copy of itself (new code)."""
@@ -3607,6 +3646,7 @@ async def run_macro_batch(req: MacroBatchRequest) -> dict:
                 parts.append(_gcode_kv(k, v))
         lines.append(" ".join(parts))
     script = "\n".join(lines)
+    _acefw_gcode_guard(script)
 
     async def _dispatch():
         try:
@@ -4714,7 +4754,7 @@ async def _sweep_kick_run() -> None:
 
 # --- ACE firmware update (Config tab) ----------------------------------
 # Flash engines, one per generation: ace2_ota.py for the ACE 2 (based on
-# hakimio's updater, see its header; DEV-ONLY until his license OK) and
+# hakimio's updater, used with his permission, see its header) and
 # ace1_flash.py for the Gen 1 ACE Pro (IAP JSON-RPC, see its header).
 # The PORT comes from Klipper in both cases: ACE_FW_RELEASE disconnects
 # the unit and holds every reconnect path (Gen 1 and Gen 2 alike),
@@ -4727,8 +4767,21 @@ _acefw = {"state": "idle", "pct": None, "msg": "", "ace": None,
           "calibration": ""}
 
 
-def _acefw_running() -> bool:
+def _acefw_card_running() -> bool:
     return _acefw["state"] in ("releasing", "flashing", "resuming")
+
+
+def _acefw_running() -> bool:
+    """Also true while a batch update runs (acefw_auto), except for the
+    batch update's own calls: nobody else may touch the staging slot or a
+    port between two of its units."""
+    return _acefw_card_running() or _acefw_batch.blocks_others()
+
+
+def _acefw_not_during_update() -> None:
+    if _update_running:
+        raise HTTPException(409, "An update of MultiAce Pro is being "
+                                 "installed. Try again when it is done.")
 
 
 @app.post("/api/acefw/upload")
@@ -4821,6 +4874,9 @@ async def acefw_inspect(payload: dict) -> dict:
             continue
         if (entry.get("md5"), entry["size"], entry["crc"]) == (
                 fw.image_md5, len(fw.data), fw.image_crc):
+            if version == acefw_auto.STOCK:
+                # also out of a locked .swu: the batch update can use it
+                await asyncio.to_thread(_acefw_batch.keep_stock, fw.data)
             return {"version": version}
     return {"version": ""}
 
@@ -4843,12 +4899,19 @@ _ACEFW_OPEN_RELEASES = {
 async def acefw_download_open(req: _Ace2kDownload) -> dict:
     if _acefw_running():
         raise HTTPException(409, "a firmware update is running")
-    release = _ACEFW_OPEN_RELEASES.get(req.version)
+    filename, data = await _acefw_fetch_open(req.version)
+    return {**_acefw_stage(filename, data), "open_release": req.version}
+
+
+async def _acefw_fetch_open(version: str) -> tuple:
+    """(file name, bytes) of a pinned ACE2-Open release, checked by size
+    and SHA-256."""
+    release = _ACEFW_OPEN_RELEASES.get(version)
     if release is None:
         raise HTTPException(400, "This ACE2-Open release is not offered for download")
     filename, size, digest = release
     url = ("https://github.com/Simon-CR/ace2-pro-firmware-research/"
-           f"releases/download/{req.version}/{filename}")
+           f"releases/download/{version}/{filename}")
     data = bytearray()
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
@@ -4863,7 +4926,7 @@ async def acefw_download_open(req: _Ace2kDownload) -> dict:
         raise HTTPException(502, "ACE2-Open download from GitHub failed") from exc
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         raise HTTPException(502, "ACE2-Open release integrity check failed")
-    return {**_acefw_stage(filename, bytes(data)), "open_release": req.version}
+    return filename, bytes(data)
 
 
 @app.post("/api/acefw/download_ace2k")
@@ -4934,7 +4997,7 @@ async def _acefw_run(ace: int, port: str, version: str,
                      password, md5, dry_run: bool, force: bool,
                      patch_to_open: bool = False,
                      patch_target: str = "",
-                     gen1: bool = False) -> None:
+                     gen1: bool = False, guard=None) -> None:
     def _prog(pct, msg):
         _acefw["pct"] = pct
         _acefw["msg"] = str(msg)
@@ -4990,6 +5053,10 @@ async def _acefw_run(ace: int, port: str, version: str,
             # there, see flash()).
             if not dry_run:
                 raise
+        if guard is not None:
+            # Batch update: last check with the port released, before the
+            # flasher opens it. It raises, or the flash goes on.
+            await guard(port, fw)
         res = await asyncio.to_thread(
             ace2_ota.flash, port, fw, _prog, dry_run, force, image_error)
         _acefw["result"] = res
@@ -5006,15 +5073,26 @@ async def _acefw_run(ace: int, port: str, version: str,
             # The port hand-back failed - that is now the loudest problem:
             # the unit stays disconnected until ACE_FW_RESUME succeeds.
             _acefw["error"] = ((_acefw["error"] + "; ") if _acefw["error"]
-                               else "") + f"resume failed: {e}"
+                               else "") + f"resume failed: {_acefw_why(e)}"
             _acefw["state"] = "error"
         _trace.info("acefw: finished state=%s result=%s error=%s",
                     _acefw["state"], _acefw["result"], _acefw["error"])
 
 
+def _acefw_why(e: Exception) -> str:
+    """A failed request in words: Klipper's own reason when it refused the
+    command, not the HTTP library's text with an address in it."""
+    if isinstance(e, httpx.HTTPStatusError):
+        text = e.response.text
+        why = _moonraker_error_text(text)
+        return why if why != text else f"HTTP {e.response.status_code}"
+    return str(e) or type(e).__name__
+
+
 async def _acefw_release_confirmed(ace: int, upload_id=None) -> None:
     """ACE_FW_RELEASE, then flash only against a CONFIRMED hold: if the
-    state does not show it, hand the port back and stop."""
+    state does not show it or cannot be read, hand the port back and stop."""
+    _acefw_not_during_update()          # one may have started meanwhile
     if _acefw_running():
         raise HTTPException(409, "a firmware update is already running")
     if upload_id and upload_id != _acefw.get("upload_id"):
@@ -5026,20 +5104,47 @@ async def _acefw_release_confirmed(ace: int, upload_id=None) -> None:
         await _mr_post("/printer/gcode/script",
                        {"script": f"ACE_FW_RELEASE ACE={ace}"})
     except Exception as e:
-        _acefw.update({"state": "error", "error": f"release failed: {e}"})
-        raise HTTPException(500, f"ACE_FW_RELEASE failed: {e}")
-    state2 = _parse_state(await _query_state_gated())
-    entry2 = next((a for a in (state2.get("aces") or [])
-                   if int(a.get("idx", -1)) == ace), None)
+        if not isinstance(e, httpx.HTTPStatusError):
+            # No answer: Klipper may have run it, or still will.
+            await _acefw_hand_back(ace, unsure=True)
+        why = _acefw_why(e)
+        _acefw.update({"state": "error", "error": f"release failed: {why}"})
+        raise HTTPException(500, f"ACE_FW_RELEASE failed: {why}")
+    try:
+        state2 = _parse_state(await _query_state_gated())
+        entry2 = next((a for a in (state2.get("aces") or [])
+                       if int(a.get("idx", -1)) == ace), None)
+    except Exception as e:
+        _trace.warning("acefw: no state after the release: %s",
+                       str(e) or type(e).__name__)
+        entry2 = None
     if not (entry2 and entry2.get("fw_hold")):
-        try:
-            await _mr_post("/printer/gcode/script",
-                           {"script": f"ACE_FW_RESUME ACE={ace}"})
-        except Exception:
-            pass
+        await _acefw_hand_back(ace)
         _acefw.update({"state": "error",
                        "error": "release not confirmed by the printer"})
         raise HTTPException(500, "release not confirmed by the printer")
+
+
+async def _acefw_hand_back(ace: int, unsure: bool = False) -> None:
+    """ACE_FW_RESUME after a release that led to no flash. A failure is
+    only logged: a restart of Klipper clears the hold as well.
+    unsure: it is not known whether the release ran. ACE_FW_RESUME also
+    reopens a unit that is not held, which must not happen in a print, and
+    there Klipper refuses the release. So then only a held unit, or any
+    unit when no print is running."""
+    try:
+        if unsure:
+            raw = await _query_state()
+            held = any(a.get("fw_hold") and int(a.get("idx", -1)) == ace
+                       for a in (_parse_state(raw).get("aces") or []))
+            if not held and str((raw.get("print_stats") or {}).get(
+                    "state") or "printing").lower() == "printing":
+                return
+        await _mr_post("/printer/gcode/script",
+                       {"script": f"ACE_FW_RESUME ACE={ace}"})
+    except Exception as e:
+        _trace.warning("acefw: MMU %s not handed back: %s", ace,
+                       str(e) or type(e).__name__)
 
 
 def _acefw_ace2k_route(engine: str, image: dict, patch_to_open: bool):
@@ -5166,7 +5271,7 @@ async def _acefw_run_ace2k(ace: int, port: str, target: str, version: str,
             _acefw["state"] = "error" if _acefw["error"] else "done"
         except Exception as e:
             _acefw["error"] = ((_acefw["error"] + "; ") if _acefw["error"]
-                               else "") + f"hand-back failed: {e}"
+                               else "") + f"hand-back failed: {_acefw_why(e)}"
             _acefw["state"] = "error"
             if after != "resume":
                 try:
@@ -5255,7 +5360,14 @@ async def acefw_flash(payload: dict | None = None) -> dict:
     protocol Klipper reports). dry_run runs the identical chain (release,
     open, version query, firmware parse) without writing anything - the
     'Testlauf'."""
-    p = payload or {}
+    return await _acefw_flash_start(payload or {})
+
+
+async def _acefw_flash_start(p: dict, guard=None) -> dict:
+    """The body of /api/acefw/flash. guard: only the batch update passes one
+    (async guard(port, image), see _acefw_run); it is for ACE 2 units on
+    stock or ACE2-Open and nothing else."""
+    _acefw_not_during_update()
     if _acefw_running():
         raise HTTPException(409, "a firmware update is already running")
     try:
@@ -5265,7 +5377,8 @@ async def acefw_flash(payload: dict | None = None) -> dict:
     dry_run = bool(p.get("dry_run"))
     # tobecwb's ace2k flasher: an ace2k image, or a unit that runs ace2k.
     # Decided by the staged file and the engine Klipper reports.
-    _ace2k = await _acefw_flash_ace2k(ace, p, dry_run)
+    _ace2k = (await _acefw_flash_ace2k(ace, p, dry_run)
+              if guard is None else None)
     if _ace2k is not None:
         return _ace2k
     version = str(p.get("version") or "").strip()
@@ -5351,6 +5464,8 @@ async def acefw_flash(payload: dict | None = None) -> dict:
     _engine = str(entry.get("flash_engine") or "")
     if _engine not in ("iap_v1", "ota_v2"):
         raise HTTPException(400, f"MMU {ace} has no flash engine ({_engine or 'none'})")
+    if guard is not None and _engine != "ota_v2":
+        raise HTTPException(409, f"MMU {ace} is not an ACE 2 Pro")
     gen1 = _engine == "iap_v1"
     if gen1 and patch_to_open:
         # The ACE2-Open patcher is a Gen-2 stage on a Gen-2 stock image;
@@ -5367,13 +5482,152 @@ async def acefw_flash(payload: dict | None = None) -> dict:
     asyncio.create_task(_acefw_run(
         ace, port, version, p.get("password") or None,
         p.get("md5") or None, dry_run, bool(p.get("force")),
-        patch_to_open, _target, gen1))
+        patch_to_open, _target, gen1, guard))
     return {"ok": True}
 
 
 @app.get("/api/acefw/status")
 async def acefw_status() -> dict:
     return dict(_acefw)
+
+
+# Batch update of 1-4 ACE 2 Pro (acefw_auto.py): the logic and its checks
+# live there, this is its connection to the printer and to the flash path
+# above.
+class _AcefwBatchIO:
+    data_dir = MULTIACE_DATA_DIR
+
+    @staticmethod
+    async def state() -> dict:
+        raw = await _query_state()         # never the homing cache
+        return {"raw": raw, "state": _parse_state(raw),
+                "homing": _homing_active()}
+
+    @staticmethod
+    def manual_running() -> bool:
+        return _acefw_card_running()
+
+    @staticmethod
+    def staged():
+        path = _ACEFW_DIR / "upload.bin"
+        return path if path.exists() else None
+
+    @staticmethod
+    async def fetch_baseline() -> bytes:
+        try:
+            return (await _acefw_fetch_open("v" + acefw_auto.BASELINE))[1]
+        except HTTPException as e:
+            raise acefw_auto.AutoError(str(e.detail), e.status_code)
+
+    @staticmethod
+    def stage(name: str, data: bytes) -> str:
+        return _acefw_stage(name, data)["upload_id"]
+
+    @staticmethod
+    async def flash(p: dict, guard, progress) -> dict:
+        try:
+            await _acefw_flash_start(p, guard)
+        except HTTPException as e:
+            raise acefw_auto.AutoError(
+                f"{e.detail}. Nothing was written to this unit.")
+        except Exception as e:
+            _trace.warning("acefw auto: flash not started: %s",
+                           str(e) or type(e).__name__)
+            raise acefw_auto.AutoError(
+                "The printer did not answer. Nothing was written to this "
+                "unit.")
+        while _acefw_card_running():
+            progress(_acefw["pct"], _acefw["msg"])
+            await asyncio.sleep(0.2)
+        return dict(_acefw)
+
+
+_acefw_batch = acefw_auto.AutoUpdate(_AcefwBatchIO)
+
+
+@app.get("/api/acefw/auto")
+async def acefw_auto_overview() -> dict:
+    """The ACE units, whether each can take the update, and the target."""
+    try:
+        return await _acefw_batch.overview()
+    except acefw_auto.AutoError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@app.post("/api/acefw/auto/start")
+async def acefw_auto_start(payload: dict | None = None) -> dict:
+    """{aces: [int], target: "open"|"stock", dry_run: bool, confirm: true,
+    keys: {"<ace>": "<unit_key>"}}. keys is optional: the units as they were
+    shown to the user; 409 when another one is at that place now."""
+    _acefw_not_during_update()
+    try:
+        return await _acefw_batch.start(payload)
+    except acefw_auto.AutoError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@app.get("/api/acefw/auto/status")
+async def acefw_auto_status() -> dict:
+    return dict(_acefw_batch.status)
+
+
+# A restart of Klipper, of this service or of the printer in the middle of a
+# flash leaves the unit in its bootloader, and a print cannot use a released
+# unit. While firmware is written these requests wait.
+_ACEFW_LOCKED = re.compile(
+    r"^/api/(restart|reboot|update/apply|tipform|config|preflight/print|"
+    r"upload-and-print|history/reprint|queue/[^/]+/launch|calibration/start)$")
+# The same for G-code that a plugin or a second client sends through this
+# service: restarts, the commands of the update itself, and print starts.
+_ACEFW_LOCKED_GCODE = re.compile(
+    r"^\s*(?:N\d+\s*)?(?:RESTART|FIRMWARE_RESTART|SAVE_CONFIG|ACE_FW_RELEASE|"
+    r"ACE_FW_RESUME|ACE_FW_SET_DRIVER|SDCARD_PRINT_FILE|M24|RESUME)"
+    r"(?![A-Z0-9_])", re.IGNORECASE | re.MULTILINE)
+_ACEFW_LOCKED_MSG = ("An ACE firmware update is running. Try again when it "
+                     "is done.")
+
+
+def _acefw_gcode_guard(script: str) -> None:
+    if _acefw_running() and _ACEFW_LOCKED_GCODE.search(script):
+        raise HTTPException(409, _ACEFW_LOCKED_MSG)
+
+
+def _foreign_origin(request: Request) -> bool:
+    """True when a page of another host sent this request through the user's
+    browser. Clients that are no browser send no Origin. Only the host names
+    are compared: nginx passes Host without the port, and the pages of
+    plugins run on other ports of the printer. X-Forwarded-Host is for a
+    proxy that changes Host; a foreign page cannot add that header."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        return False
+
+    def name(netloc):
+        try:
+            return (urllib.parse.urlsplit("//" + netloc.strip()).hostname
+                    or "")
+        except ValueError:
+            return ""
+    here = {name(request.headers.get("host") or "")}
+    here.update(name(h) for h in (
+        request.headers.get("x-forwarded-host") or "").split(","))
+    return (name(origin.partition("://")[2]) or None) not in here
+
+
+@app.middleware("http")
+async def _acefw_lock(request: Request, call_next):
+    if (request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.url.path.startswith("/api/")
+            and _foreign_origin(request)):
+        return Response(status_code=403, media_type="application/json",
+                        content=json.dumps({"detail": (
+                            "This request came from another website and was "
+                            "refused.")}))
+    if (request.method in ("POST", "PUT") and _acefw_running()
+            and _ACEFW_LOCKED.match(request.url.path)):
+        return Response(status_code=409, media_type="application/json",
+                        content=json.dumps({"detail": _ACEFW_LOCKED_MSG}))
+    return await call_next(request)
 
 
 @app.get("/api/acefw/versions")
@@ -5598,6 +5852,7 @@ async def run_macro(req: MacroRequest) -> dict:
         for k, v in req.args.items():
             parts.append(_gcode_kv(k, v))
     script = " ".join(parts)
+    _acefw_gcode_guard(script)
     try:
         # Moonraker's /printer/gcode/script blocks until Klipper finishes
         # the gcode. Returns immediately on completion regardless of
@@ -7240,7 +7495,7 @@ async def _moonraker_log_listener() -> None:
                             "client_name": "multiace_web",
                             "version": VERSION,
                             "type": "agent",
-                            "url": "https://github.com/decay71/multiACE",
+                            "url": "https://github.com/ArueDesign/MultiAcePro",
                         },
                         "id": 1,
                     }))
@@ -7567,6 +7822,7 @@ async def plugin_api_gcode(req: _PluginGcode) -> dict:
     script = (req.script or "").strip()
     if not script:
         raise HTTPException(status_code=400, detail="empty script")
+    _acefw_gcode_guard(script)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             r = await client.post(
@@ -7798,16 +8054,61 @@ def _read_filament_db() -> dict:
         return db
     return {}
 
+# More brands for the slot menu (filament_extra.json: names only). Read by
+# the menu alone: the firmware's file is never written, and the sub-type
+# guesses for Spoolman names keep using the firmware's own list.
+_FIL_BRANDS_FILE = Path(__file__).resolve().parent / "filament_extra.json"
+_fil_brands_cache: dict = {}
+
+
+def _extra_brands() -> dict:
+    """{brand: {material: [sub-type, ...]}} of the shipped file; {} when it
+    is missing or not usable, the menu then shows the firmware's brands."""
+    try:
+        mtime = _FIL_BRANDS_FILE.stat().st_mtime_ns
+        if _fil_brands_cache.get("mtime") != mtime:
+            raw = json.loads(_FIL_BRANDS_FILE.read_text(encoding="utf-8"))
+            _fil_brands_cache.update(mtime=mtime, brands={
+                str(b): {str(m): [str(s) for s in subs]
+                         for m, subs in mats.items()}
+                for b, mats in raw["brands"].items()})
+        return _fil_brands_cache["brands"]
+    except Exception as e:
+        _trace.warning("filament_extra.json not used: %s", e)
+        return {}
+
+
+def _with_extra_brands(db: dict) -> dict:
+    """The menu hierarchy plus the shipped brands. Only for materials the
+    menu already has; brands and sub-types are matched case-insensitively
+    and only added when missing. The input is not changed."""
+    out = {t: {v: list(subs or []) for v, subs in (vendors or {}).items()}
+           for t, vendors in db.items()}
+    types = {str(t).strip().upper(): t for t in out}
+    for brand, mats in _extra_brands().items():
+        for mat, subs in mats.items():
+            vendors = out.get(types.get(mat.strip().upper()))
+            if vendors is None:
+                continue
+            name = next((v for v in vendors if str(v).strip().lower()
+                         == brand.strip().lower()), brand)
+            have = vendors.setdefault(name, [])
+            low = {str(x).strip().lower() for x in have}
+            have.extend(s for s in subs if s.strip().lower() not in low)
+    return out
+
+
 @app.get("/api/materials")
 async def get_materials() -> dict:
     """Return the selectable filament materials and the full
     type -> vendor -> subtypes hierarchy, sourced from the firmware filament
-    DB (filament_parameters.py). Falls back to DEFAULT_MATERIALS if the
-    firmware file can't be read."""
+    DB (filament_parameters.py) plus the brands of filament_extra.json.
+    Falls back to DEFAULT_MATERIALS if the firmware file can't be read."""
     db = _load_filament_db()
     if db:
-        return {"materials": list(db.keys()), "db": db}
-    db = _with_extra_filaments({m: {"Generic": []} for m in DEFAULT_MATERIALS})
+        return {"materials": list(db.keys()), "db": _with_extra_brands(db)}
+    db = _with_extra_brands(_with_extra_filaments(
+        {m: {"Generic": []} for m in DEFAULT_MATERIALS}))
     return {"materials": list(db.keys()), "db": db}
 
 @app.websocket("/ws")
@@ -8664,7 +8965,7 @@ async def _app_shell(request: Request):
 async def _shell_revalidate(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path in _SHELL_PATHS:
+    if path in _SHELL_PATHS or path.startswith("/img/"):
         v = request.query_params.get("v")
         # A URL carrying the CURRENT content hash never changes meaning:
         # cache it for good, no 304 round trips. Anything else revalidates.

@@ -1,6 +1,15 @@
 --- a/klipper/extras/ace.py
 +++ b/klipper/extras/ace.py
-@@ -5959,12 +5959,17 @@
+@@ -311,6 +311,8 @@
+                                # before braking (an insert that never moves
+                                # feels dead - the grab acknowledges it)
+ INSERT_GRAB_WAIT_S = 8.0       # max wait for that fresh grab to show
++INSERT_BLIP_WAIT_S = 2.0       # paused print, loaded lane: a real pull-in shows
++                               # within this time, else it was a blip
+ INSERT_DEPTH_MAX = 2000        # a verified abort never sits deeper than the
+                                # firmware's own pull-in (~1650, the same bound
+                                # the grab detection uses). A decoder value
+@@ -5959,12 +5961,17 @@
                           'running - re-insert ignored' % (idx, slot))
              return
          self._insert_read_running.add(key)
@@ -14,12 +23,12 @@
              logging.exception('[multiACE] [insert-read]')
          finally:
              self._insert_read_running.discard(key)
-+        if loaded:
++        if loaded is True:
 +            return
          try:
              self._pre_load(slot)
          except Exception:
-@@ -5980,11 +5985,54 @@
+@@ -5980,12 +5987,119 @@
              return
          self._insert_read_running.add(key)
          try:
@@ -30,15 +39,11 @@
              logging.exception('[multiACE] [insert-read] (non-active)')
          finally:
              self._insert_read_running.discard(key)
-+
-+    def _insert_on_loaded_lane(self, idx, slot, depth='auto'):
-+        """True when the lane's filament sits in a toolhead (or is staged
-+        for one): such an 'insert' is a presence blip, not a new spool, and
-+        the sweep would pull the strand out of a cold head. The unit's own
-+        pull-in is stopped, nothing else moves. A head whose sensor reads
-+        clear (spool ran out, new one inserted) is not in the way; a sensor
-+        that cannot be read counts as loaded."""
-+        why = None
+ 
++    def _head_with_lane(self, idx, slot):
++        """The head that holds this lane's filament, or None. A head whose
++        sensor reads clear (spool ran out, new one inserted) does not count;
++        a sensor that cannot be read counts as loaded."""
 +        for head in self._get_heads_for_ace_slot(idx, slot):
 +            try:
 +                sensor = self.printer.lookup_object(
@@ -48,15 +53,83 @@
 +            except Exception:
 +                clear = False
 +            if not clear:
-+                why = 'filament is in head %d' % self._disp(head)
-+                break
++                return head
++        return None
++
++    def _ask_slot_status(self, idx, slot):
++        """The unit's slot_status, asked now: the one of the last heartbeat
++        can be older than an insert. None without an answer, or when the
++        unit does not report it. Blocks like _read_decoder, but shorter:
++        without an answer the stop must not come much later."""
++        if not self._cap(idx, 'has_slot_status_truth'):
++            return None
++        box = {'st': None, 'done': False}
++        def _cb(self, response, _b=box, _slot=slot):
++            _b['done'] = True
++            for s in ((response or {}).get('result') or {}).get('slots') or []:
++                if s.get('index') == _slot:
++                    _b['st'] = s.get('slot_status')
++        try:
++            self.send_request_to(idx, {'method': 'get_status'}, _cb)
++        except Exception:
++            return None
++        deadline = self.reactor.monotonic() + 0.3
++        while not box['done'] and self.reactor.monotonic() < deadline:
++            self.reactor.pause(self.reactor.monotonic() + 0.02)
++        return box['st']
++
++    def _stop_hits_print(self, idx, slot):
++        """True when a stop_feed_filament would stop the feed assist of a
++        running print: the lane's filament is in a head and the unit itself
++        says 'assisting' for it right now. Its own pull-in of a new spool
++        shows as 'preloading' (see _armed_slot_for_ace). Anything else, also
++        no answer, is False: the stop is sent as in v2.00."""
++        return (self._is_actively_printing()
++                and self._head_with_lane(idx, slot) is not None
++                and self._ask_slot_status(idx, slot) == 'assisting')
++
++    def _insert_is_blip(self, idx, slot):
++        """True when the unit reports no pull-in of its own on this lane for
++        INSERT_BLIP_WAIT_S and is at rest or in feed assist at the end. The
++        time is needed: the pull-in starts a moment after the insert. Without
++        an answer at the end it counts as a real insert."""
++        end = self.reactor.monotonic() + INSERT_BLIP_WAIT_S
++        while True:
++            st = self._ask_slot_status(idx, slot)
++            if st in V2_ACTIVE_MOTION_STATES:
++                return False
++            if self.reactor.monotonic() >= end:
++                return st in ('ready', 'assisting')
++            self.reactor.pause(self.reactor.monotonic() + 0.4)
++
++    def _insert_on_loaded_lane(self, idx, slot, depth='auto'):
++        """True when the lane's filament sits in a toolhead (or is staged
++        for one): such an 'insert' is a presence blip, not a new spool, and
++        the sweep would pull the strand out of a cold head. The unit's own
++        pull-in is stopped, nothing else moves.
++
++        A print that is paused (or has just started) gets no stop here, as
++        in v2.00. When the unit does pull in, it is a real new spool behind
++        the old tail: 'preload', and only the pre-load of the active unit
++        follows, as in v2.00. The lane is not read, even when the print has
++        ended in the meantime."""
++        head = self._head_with_lane(idx, slot)
++        why = (None if head is None
++               else 'filament is in head %d' % self._disp(head))
 +        if why is None and self._lane_in_use(idx, slot) == 'slot is bg-staged':
 +            why = 'slot is bg-staged'
 +        if why is None:
 +            return False
++        ps = self.printer.lookup_object('print_stats', None)
++        in_print = (getattr(ps, 'state', '') or '').lower() \
++            in ('printing', 'paused')
++        if (depth == 'auto' and in_print
++                and not self._insert_is_blip(idx, slot)):
++            return 'preload'
 +        logging.info('[multiACE] [insert-read] MMU %d slot %d reported an '
 +                     'insert but %s - no read, no pre-load' % (idx, slot, why))
-+        if depth == 'auto' and not self._cap(idx, 'host_tag_session'):
++        if (depth == 'auto' and not in_print
++                and not self._cap(idx, 'host_tag_session')):
 +            self._insert_verified_abort(idx, slot)
 +        return True
 +
@@ -72,10 +145,51 @@
 +                                  'first (the tag search moves the lane)'
 +                                  % (self._disp(idx), self._disp(slot), why),
 +                                  code=200)
- 
++
      def _insert_uid_read(self, idx, slot, depth='auto'):
          """The C insert read (greenlet): verified abort of the firmware
-@@ -17932,6 +17980,7 @@
+         procedure, UID-first transport-sweep read, one correction move to
+@@ -6234,7 +6348,10 @@
+         -> aborted, return the pulled-in depth (decoder units ~ mm). If the
+         abort cannot be pinned within INSERT_ABORT_VERIFY_S, fall back to
+         waiting for the procedure to FINISH (slot 'ready') and return None
+-        - the tip is then already parked at the stock net depth."""
++        - the tip is then already parked at the stock net depth. A stop
++        that would hit the feed assist of a running print is left out, and
++        the watch goes on. When the last movement was feed assist, there is
++        no pull-in depth: return None."""
+         # Already-completed procedure (a QUEUED insert waited past it, or a
+         # very late detection): rfid is set, or the decoder still shows the
+         # retract phase's NEGATIVE count. The spool is parked at stock net
+@@ -6302,7 +6419,9 @@
+                          'stock net depth anyway' % (idx, slot))
+             return None
+         last = self._read_decoder(idx, slot)
+-        self._stop_feeding(slot, idx=idx)
++        spared = self._stop_hits_print(idx, slot)
++        if not spared:
++            self._stop_feeding(slot, idx=idx)
+         frozen = 0
+         deadline = self.reactor.monotonic() + INSERT_ABORT_VERIFY_S
+         while self.reactor.monotonic() < deadline and frozen < 3:
+@@ -6314,11 +6433,15 @@
+                 # The procedure moved past our stop - it was running (or
+                 # started after the no-op stop). Brake again, mid-motion
+                 # grips.
+-                self._stop_feeding(slot, idx=idx)
++                spared = self._stop_hits_print(idx, slot)
++                if not spared:
++                    self._stop_feeding(slot, idx=idx)
+                 frozen = 0
+             else:
+                 frozen += 1
+             last = d
++        if spared:
++            return None
+         if frozen >= 3:
+             if last is not None and last < 0:
+                 # Froze on the RETRACT phase's negative count - the
+@@ -17932,6 +18055,7 @@
              raise self._ace_error(gcmd, 'MMU %d slot %d is empty - nothing '
                                    'to rotate' % (self._disp(ace_idx),
                                                   self._disp(slot)), code=200)
@@ -83,7 +197,7 @@
          if self._v2_any_slot_active(ace_idx):
              raise self._ace_error(gcmd, 'MMU %d is busy (a slot is moving) '
                                    '- try again when it is idle'
-@@ -18552,6 +18601,7 @@
+@@ -18552,6 +18676,7 @@
              raise self._ace_error(gcmd, 'MMU %d slot %d is empty - nothing '
                                    'to rotate' % (self._disp(ace_idx),
                                                   self._disp(slot)), code=200)

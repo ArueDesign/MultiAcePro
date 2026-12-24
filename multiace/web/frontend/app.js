@@ -258,7 +258,7 @@ const __maApp = createApp({
     const state = reactive({
       ace_status: null, ace_temp: null,
       printer_state: null,
-      active_device: null, device_count: 0,
+      active_device: null, active_head: null, device_count: 0,
       mode: "normal",
       ace_head: 3,
       ace_heads: [],
@@ -586,6 +586,7 @@ const __maApp = createApp({
       state.ace_temp      = s.ace_temp ?? null;
       state.printer_state = s.printer_state ?? null;
       state.active_device = s.active_device ?? null;
+      state.active_head = s.active_head ?? null;
       state.device_count  = s.device_count ?? 0;
       state.mode          = s.mode || "normal";
       state.pickup_cleaning = !!s.pickup_cleaning;
@@ -2340,7 +2341,7 @@ const __maApp = createApp({
       }
       // Nothing armed: idle, or a print that has not reached its first load.
       return {color: null,
-              main: shown ? "MMU " + dispIdx(shown.idx) : "multiACE", sub: ""};
+              main: shown ? "MMU " + dispIdx(shown.idx) : "MultiAce Pro", sub: ""};
     });
     // Ask back before anything that moves filament, when the printer has
     // "confirm commands" on. Deliberately the native confirm(): it blocks,
@@ -3340,6 +3341,120 @@ const __maApp = createApp({
         ? `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)} `
           + `${s.slice(9,11)}:${s.slice(11,13)}` : s;
     }
+    // ---- Guided ACE 2 Pro firmware update (/api/acefw/auto): every unit with
+    // its version and state, one button, one unit after another. The server
+    // checks idle state and files before each unit; this only shows it. A
+    // backend without the route answers 404 and the card stays hidden. ----
+    const fwAuto = reactive({data: null, job: null, queue: null, error: "", loading: false, seen: false});
+    const FW_BUSY = ["preparing", "flashing", "waiting"];
+    const fwRunning = computed(() => !!fwAuto.job && FW_BUSY.includes(fwAuto.job.state));
+    const fwVer = (v) => String(v || "").replace(/^v/i, "");
+    let _fwTimer = null;
+    async function fwLoad() {
+      if (fwAuto.loading) return;
+      fwAuto.loading = true; let again = false;
+      try {
+        const r = await fetch(`${API}/acefw/auto`);
+        const ok = r.ok && /json/.test(r.headers.get("content-type") || "");
+        const j = ok ? await r.json() : null;
+        if (j && Array.isArray(j.units)) fwAuto.data = j;
+        else if (r.status === 404) fwAuto.data = null;
+        else again = true;
+        if (j && (j.running || !fwAuto.job)) await fwPoll();
+      } catch (_) { again = true; /* the page shows its own offline state */ }
+      finally { fwAuto.loading = false; }
+      // Right after an install the page server may still be starting: ask again until the card is there.
+      if (again && !fwAuto.data && tab.value === "devices")
+        setTimeout(() => { if (tab.value === "devices" && !fwAuto.data) fwLoad(); }, 4000);
+    }
+    async function fwPoll() {
+      try {
+        const r = await fetch(`${API}/acefw/auto/status`);
+        if (r.ok) fwAuto.job = await r.json();
+      } catch (_) { return; }
+      if (fwRunning.value) {
+        fwAuto.seen = true;
+        if (!_fwTimer) _fwTimer = setInterval(fwPoll, 1500);
+      } else if (_fwTimer) {
+        clearInterval(_fwTimer); _fwTimer = null;
+        fwAuto.queue = null;
+        await reloadState();
+        await fwLoad();
+      }
+    }
+    watch(() => tab.value === "devices" && [state.printer_state, ...(state.aces || []).map(a => `${a.idx}${a.connected}${a.firmware}`)].join(),
+          (on) => { if (on && !fwRunning.value) fwLoad(); }, {immediate: true});
+    const fwUpdatable = computed(() => ((fwAuto.data || {}).units || []).filter(u => u.state === "can_update").map(u => u.ace));
+    const fwStockUnits = computed(() => ((fwAuto.data || {}).units || []).filter(u =>
+      ["current", "newer", "can_update"].includes(u.state) && u.firmware && fwVer(u.firmware) !== fwVer(fwAuto.data.stock)));
+    const fwRows = computed(() => ((fwAuto.data || {}).units || []).map(u => {
+      const job = fwAuto.job || {}, run = fwRunning.value;
+      const res = run || job.state === "error" || fwAuto.seen ? (job.results || []).find(x => x.ace === u.ace) : null;
+      let view = u.state, text = t("ui.fw.state_" + u.state), version = fwVer(u.firmware);
+      let hint = ["unsupported", "offline", "busy", "newer"].includes(u.state) ? t("ui.fw.hint_" + u.state) : "";
+      // The server names the exact cause (daisy chain, dryer on). Its texts are
+      // English, so the plain cases, Gen 1 and a print, keep the translated one.
+      const gen1 = ((state.aces || []).find(a => a.idx === u.ace) || {}).flash_engine === "iap_v1";
+      if (u.reason && (u.state === "unsupported" ? !gen1 : u.state === "busy" && !isPrinting.value)) hint = u.reason;
+      let pct = null;
+      if (run && job.ace === u.ace && !res) {
+        view = "active"; hint = "";
+        pct = Number.isFinite(job.pct) ? Math.max(0, Math.min(100, Math.round(job.pct))) : null;
+        text = t("ui.fw.run_" + job.state) + (pct === null ? "" : ` ${pct} %`);
+      } else if (res) {
+        view = res.ok ? "done" : "failed"; hint = res.ok ? "" : (res.msg || "");
+        text = t(res.ok ? "ui.fw.done" : "ui.fw.failed");
+        if (res.ok && res.to) version = fwVer(res.to);
+      } else if (run && (fwAuto.queue ? fwAuto.queue.includes(u.ace) : u.state === "can_update" && job.total > job.index)) {
+        view = "queued"; hint = ""; text = t("ui.fw.queued");
+      } else if (u.state === "can_update") version = `${version} → ${fwVer(fwAuto.data.target)}`;
+      return {ace: u.ace, model: u.model, version, view, text, hint, pct: pct === null ? undefined : pct};
+    }));
+    const fwSummary = computed(() => {
+      const job = fwAuto.job || {}, units = (fwAuto.data || {}).units || [];
+      if (fwAuto.error) return {bad: true, text: `${t("ui.common.error")}: ${fwAuto.error}`};
+      if (fwRunning.value)
+        return {text: (job.total > 1 ? t("ui.fw.step", {n: job.index || 1, total: job.total}) + " " : "") + t("ui.fw.keep_on")};
+      if (job.state === "error") {
+        const last = (job.results || []).some(x => !x.ok);
+        return {bad: true, text: t("ui.fw.stopped") + (last || !job.msg ? "" : " " + job.msg)};
+      }
+      if (fwAuto.seen && job.state === "done") return {text: t("ui.fw.finished")};
+      if (fwUpdatable.value.length) return {text: ""};
+      return {text: units.some(u => u.state === "current") && !units.some(u => ["offline", "busy"].includes(u.state)) ? t("ui.fw.all_current") : ""};
+    });
+    async function fwStart(aces, target, keys) {
+      if (fwRunning.value || !aces.length) return;
+      fwAuto.error = ""; fwAuto.queue = aces.slice(); fwAuto.seen = true;
+      fwAuto.job = {state: "preparing", ace: aces[0], index: 1, total: aces.length, pct: null, msg: "", results: []};
+      try {
+        const r = await fetch(`${API}/acefw/auto/start`, {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({aces, target, keys, dry_run: false, confirm: true}),
+        });
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${r.status}`);
+        if (!_fwTimer) _fwTimer = setInterval(fwPoll, 1500);
+      } catch (e) {
+        fwAuto.error = e.message || String(e); fwAuto.queue = null; fwAuto.job = null; fwAuto.seen = false;
+        fwLoad();
+      }
+    }
+    function fwConfirm(aces, target) {
+      const d = fwAuto.data, stock = target === "stock", to = stock ? d.stock : d.target;
+      // The units as they are listed now; the server refuses when they changed places since.
+      const keys = Object.fromEntries((d.units || []).filter(u => aces.includes(u.ace) && u.unit_key).map(u => [u.ace, u.unit_key]));
+      const list = aces.map(a => `MMU ${dispIdx(a)}`).join(", ");
+      const p = [tHtml(stock ? "ui.fw.confirm_back" : "ui.fw.confirm_what", {units: list, target: to}),
+                 tHtml("ui.fw.confirm_time", {n: aces.length * 2}),
+                 `<strong>${tHtml("ui.fw.confirm_power")}</strong>`];
+      if (!d.source_ready) p.push(tHtml("ui.fw.confirm_net"));
+      p.push(tHtml(stock ? "ui.fw.confirm_risk_back" : "ui.fw.confirm_risk"));
+      confirm({title: t(stock ? "ui.fw.back_title" : "ui.fw.confirm_title"), message: p.join("<br><br>"),
+               okLabel: t(stock ? "ui.fw.back_ok" : "ui.fw.confirm_ok"), onOk: () => fwStart(aces, target, keys)});
+    }
+    function fwUpdate() { if (fwUpdatable.value.length) fwConfirm(fwUpdatable.value.slice(), "open"); }
+    function fwBack(ace) { fwConfirm([ace], "stock"); }
     const acefwInput = ref(null);
     // Both generations are flashable from this card: Gen 2 through the
     // OTA engine, Gen 1 (ACE Pro) through the IAP flasher. The protocol
@@ -3384,7 +3499,7 @@ const __maApp = createApp({
       .filter(dev => !dev.key && dev.place != null
         && !state.aces.some(ace => ace.idx === dev.place))
       .map(dev => "MMU " + dispIdx(dev.place)).join(", "));
-    const firmwareWorking = computed(() => acefw.inspecting || !!acefwDl.busy || acefw.busy);
+    const firmwareWorking = computed(() => acefw.inspecting || !!acefwDl.busy || acefw.busy || fwRunning.value);
     const acefwActiveCandidate = computed(() => acefwCandidates.value.find(candidate =>
       candidate.value === acefw.ace && (candidate.key || "") === acefw.unitKey));
     const acefwStatusVisible = computed(() => !!acefw.status && acefw.status.state !== "idle");
@@ -11081,6 +11196,7 @@ const __maApp = createApp({
       paCalibrate, paCanCalibrate, paCalibrating, paLoading, paSpoolHead, paSpoolLoadPlan,
       paSave, paDirty, paKeyValid, paValueValid, paKeyOptions, pickerPaDialog,
       spoolCreating, spoolNewForm,
+      fwAuto, fwRunning, fwRows, fwUpdatable, fwStockUnits, fwSummary, fwLoad, fwUpdate, fwBack,
       acefw, acefwInput, deviceRows, freeSlots, firmwareWorking, acefwActiveCandidate, acefwProgressRow, acefwStatusVisible, acefwStatusActive, acefwStatusComplete,
       acefwStatusHeading, acefwProgressPercent, toggleDeviceFirmware, acefwPickFile, acefwUpload,
       acefwDl, acefwProjects, acefwProjectId, acefwProject, acefwChooseSource, acefwDownload, acefwRelease, acefwCalibs, acefwCalibUrl,
