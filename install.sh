@@ -1009,7 +1009,7 @@ do_install() {
            brands. Open the page and choose \"ACE 2 Pro firmware\", or run:
            curl -fsSL $SCRIPT_URL | sh -s -- --ace-firmware"
         [ "$EDITION" != none ] || say "Before the first use: unload all toolheads on the printer's screen."
-        say "Buy me a spool, if you like it: $SUPPORT_URL"
+        say "Support the project (voluntary): $SUPPORT_URL"
         say "Support decay71, the author of multiACE: $AUTHOR_URL"
     fi
     debug_note

@@ -1324,9 +1324,9 @@
       "show_s": "Göster"
     },
     "support": {
-      "button": "Makara ısmarla",
-      "title": "Bana bir makara ısmarla",
-      "text": "MultiAce Pro ücretsizdir. Baskılarınıza yardımcı oluyorsa bana bir kahve, bir nozul ya da bir makara filament ısmarlayabilirsiniz.",
+      "button": "Projeyi destekle",
+      "title": "MultiAce Pro'yu destekle",
+      "text": "MultiAce Pro ücretsiz ve açık kaynaklıdır. Baskılarınıza yardımcı oluyorsa gelişimini gönüllü olarak destekleyebilirsiniz.",
       "author": "multiACE'nin yazarı decay71'e destek ol",
       "dismiss": "Şimdi değil"
     },

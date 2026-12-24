@@ -1338,9 +1338,9 @@
       "show_s": "Einblenden"
     },
     "support": {
-      "button": "Spule spendieren",
-      "title": "Spendier mir eine Spule",
-      "text": "MultiAce Pro ist kostenlos. Wenn es dir beim Drucken hilft, kannst du mir einen Kaffee, eine Düse oder eine Spule Filament spendieren.",
+      "button": "Projekt unterstützen",
+      "title": "MultiAce Pro unterstützen",
+      "text": "MultiAce Pro ist kostenlos und quelloffen. Wenn es dir beim Drucken hilft, kannst du die Entwicklung freiwillig unterstützen.",
       "author": "decay71 unterstützen, den Autor von multiACE",
       "dismiss": "Nicht jetzt"
     },

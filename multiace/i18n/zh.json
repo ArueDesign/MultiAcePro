@@ -533,9 +533,9 @@
       "show_s": "显示"
     },
     "support": {
-      "button": "请我一卷耗材",
-      "title": "请我一卷耗材",
-      "text": "MultiAce Pro 是免费的。如果它对您的打印有帮助，可以请我喝杯咖啡、换个喷嘴或买一卷耗材。",
+      "button": "支持本项目",
+      "title": "支持 MultiAce Pro",
+      "text": "MultiAce Pro 免费且开源。如果它对您的打印有帮助，欢迎自愿支持其开发。",
       "author": "支持 multiACE 的作者 decay71",
       "dismiss": "暂不"
     },
