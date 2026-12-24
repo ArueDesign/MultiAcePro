@@ -181,7 +181,7 @@ Only do this while the printer still runs the firmware that it had when the back
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Problems by symptom, log files |
 | [multiACE wiki](https://github.com/decay71/multiACE/wiki) | Everything about daily use, by the original project |
 
-Please report problems with MultiAce Pro [here](https://github.com/ArueDesign/MultiAcePro/issues), not to decay71. He does not support this version.
+Please report problems with MultiAce Pro [here](https://github.com/ArueDesign/MultiAcePro/issues), not to decay71, who does not support this version.
 
 ## Safety
 

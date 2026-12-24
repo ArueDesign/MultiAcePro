@@ -50,7 +50,7 @@ The installer, the tests, the build script and the guides in the repository were
 |---|---|---|
 | multiACE by decay71 and contributors | `multiace/` | GPL-3.0 |
 | Klipper extensions, some based on files of Klipper and of Snapmaker's Klipper version | `klipper/` | GPL-3.0 |
-| ACE 2 Pro updater, based on the work of hakimio, used in multiACE with his permission | `web/backend/ace2_ota.py` | distributed by multiACE under GPL-3.0; hakimio's permission is quoted in the header of the file |
+| ACE 2 Pro updater, based on the work of hakimio, used in multiACE with permission | `web/backend/ace2_ota.py` | distributed by multiACE under GPL-3.0; hakimio's permission is quoted in the header of the file |
 | ACE2-Open patch data and method by Simon-CR | `web/backend/ace2_open_60_patch.json`, `web/backend/ace2_ota.py` | MIT, text below |
 | Flasher of ace2k 0.17.1 by tobecwb, unchanged | `web/backend/vendor/ace2k_flash.pyz` | GPL-3.0, [source](https://github.com/tobecwb/ace2k/tree/v0.17.1/firmware/tools/ace2k_flash) |
 | Vue 3.4.21 | `web/frontend/vendor/vue.global.prod.js` | MIT, text below |

@@ -495,7 +495,7 @@ cmd_apply() {
     fi
     backup_files > "$TMP/backup.list"
     # one path per line, none contains a space
-    if ! (umask 077; cd / && tar -czf "$TMP/before.tar.gz" --exclude=__pycache__ $(cat "$TMP/backup.list")) \
+    if ! (umask 077; cd / && tar -czf "$TMP/before.tar.gz" $(cat "$TMP/backup.list")) \
        || ! tar -tzf "$TMP/before.tar.gz" >/dev/null 2>&1; then
         refuse "the backup of the installed version could not be written, nothing was changed"
         return 1

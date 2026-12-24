@@ -4754,7 +4754,7 @@ async def _sweep_kick_run() -> None:
 
 # --- ACE firmware update (Config tab) ----------------------------------
 # Flash engines, one per generation: ace2_ota.py for the ACE 2 (based on
-# hakimio's updater, used with his permission, see its header) and
+# hakimio's updater, used with permission, see its header) and
 # ace1_flash.py for the Gen 1 ACE Pro (IAP JSON-RPC, see its header).
 # The PORT comes from Klipper in both cases: ACE_FW_RELEASE disconnects
 # the unit and holds every reconnect path (Gen 1 and Gen 2 alike),

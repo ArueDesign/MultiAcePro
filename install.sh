@@ -691,7 +691,7 @@ make_backup() {
     done
     BACKUP="$KEEP/multiace-$(date '+%Y%m%d-%H%M%S').tar.gz"
     # shellcheck disable=SC2046  # one path per line, none contains a space
-    if ! (umask 077; cd / && tar -czf "$BACKUP" --exclude=__pycache__ $(cat "$WORK/backup.list")) 2>"$WORK/tar.err" \
+    if ! (umask 077; cd / && tar -czf "$BACKUP" $(cat "$WORK/backup.list")) 2>"$WORK/tar.err" \
        || ! tar -tzf "$BACKUP" >/dev/null 2>&1; then
         rm -f "$BACKUP"
         fail 1 "The backup could not be written: $(head -n 1 "$WORK/tar.err")" "Nothing was changed."

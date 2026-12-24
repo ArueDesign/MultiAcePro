@@ -65,4 +65,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: tests/install/run.sh
+      - name: With busybox, as on the printer
+        run: tests/install/run.sh
+      - name: With the tools of Debian
+        run: MULTIACE_TEST_BUSYBOX=off tests/install/run.sh
