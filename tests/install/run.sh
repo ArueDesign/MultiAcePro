@@ -3,6 +3,7 @@
 #   tests/install/run.sh [CASE...]
 # Needs a running docker. MULTIACE_TEST_IMAGE names an image to use instead
 # of building the Dockerfile (python3 3.11, bash, curl, wget, start-stop-daemon).
+# MULTIACE_TEST_JOBS: cases at a time (12); more can run into their time limits.
 set -u
 HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 REPO="$(CDPATH='' cd -- "$HERE/../.." && pwd)"
@@ -18,6 +19,7 @@ trap 'rm -rf "$OUT"' EXIT
 
 # Two shells: the image's own tools, and busybox where the image has it.
 CASES="${*:-$(python3 -I "$HERE/cases.py" --list)}"
+n=0
 for c in $CASES; do
     (
         docker run --rm --init --network none --entrypoint python3 --user 0 --workdir / \
@@ -26,6 +28,8 @@ for c in $CASES; do
             "$IMAGE" -I /src/tests/install/cases.py "$c" >"$OUT/$c.log" 2>&1
         echo $? >"$OUT/$c.rc"
     ) &
+    n=$((n + 1))
+    [ $((n % ${MULTIACE_TEST_JOBS:-12})) -ne 0 ] || wait
 done
 wait
 bad=0
