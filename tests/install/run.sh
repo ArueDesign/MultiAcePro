@@ -29,7 +29,7 @@ for c in $CASES; do
         $LIMIT docker run --rm --init --network none --entrypoint python3 --user 0 --workdir / \
             -e "MULTIACE_TEST_BUSYBOX=${MULTIACE_TEST_BUSYBOX:-}" \
             -v "$REPO:/src:ro" ${MULTIACE_TEST_DOCKER_ARGS:-} \
-            "$IMAGE" -I /src/tests/install/cases.py "$c" >"$OUT/$c.log" 2>&1
+            "$IMAGE" -I -u /src/tests/install/cases.py "$c" >"$OUT/$c.log" 2>&1
         rc=$?
         [ $rc -lt 124 ] || echo "the case did not end in time (code $rc)" >>"$OUT/$c.log"
         echo $rc >"$OUT/$c.rc"

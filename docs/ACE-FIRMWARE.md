@@ -60,7 +60,7 @@ All units that need the update are done one after another. You can close the pag
 
 ## Update on the command line
 
-From an SSH session on the printer:
+The [install line](INSTALL.md#5-install-multiace-pro) includes this update when you answer `y`. To update only the units, without the touchscreen pages, run this in an SSH session on the printer:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --ace-firmware

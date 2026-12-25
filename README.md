@@ -48,7 +48,7 @@ MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page
 
 Two pages are ours: **Home** and **Filament**. You see the spools that are in the ACE units, load and unload them, read a tag, change a label and start the dryer, without a computer. Control, Files, Settings and everything else are Snapmaker's own pages, unchanged.
 
-It is your choice. The installer asks, and one line brings Snapmaker's Home page back. It needs the [Extended Firmware by paxx12](docs/U1-FIRMWARE.md#our-touchscreen-pages), 2.0.0-paxx12-24 or 2.1.2-paxx12-25. On other firmware the installer leaves the screen alone.
+It is your choice. The install line offers them, and one line brings Snapmaker's Home page back. It needs the [Extended Firmware by paxx12](docs/U1-FIRMWARE.md#our-touchscreen-pages), 2.0.0-paxx12-24 or 2.1.2-paxx12-25. On other firmware the installer leaves the screen alone.
 
 **How it was tested:** An earlier build runs on our printer with 2.0.0-paxx12-24. This build, and Snapmaker's program of 2.1.2-paxx12-25, were tested on a computer with a simulated screen, not yet on a printer.
 
@@ -65,7 +65,7 @@ multiACE is the work of decay71 and does most of the job: loading, swaps during 
 | **Moving a loaded spool.** Looking for a tag could turn a spool whose filament was in a toolhead. | A loaded slot is never turned to look for a tag. | Simulated |
 | **Labels after a quick swap.** The new spool could keep the label of the old one. | Another tag means another spool, and the label changes with it. | Simulated |
 | **A stuck spool.** An ACE 2 Pro reports no error when a spool is tangled, and the print goes on without filament. | The print pauses, with a message that names the slot. | The unit's own program code in a simulator; not yet with a real stuck spool |
-| **Installing.** Several steps over SSH, or a ready-made firmware image. | One line. It checks the printer first, verifies the download, makes a backup of the program and the settings, and puts the previous files back if the installation fails. | Containers |
+| **Installing.** Several steps over SSH, or a ready-made firmware image. | One line for everything: the program, the page, the touchscreen pages and the ACE firmware. It checks the printer first, verifies the download, makes a backup of the program and the settings, and puts the previous files back if the installation fails. | Containers |
 | **ACE firmware.** One unit at a time, and for ACE2-Open 1.1.60O you had to find Anycubic's file yourself. | One button for up to four ACE 2 Pro units, one after another, with the way back to Anycubic's version. | Simulated; the firmware itself was installed on one real unit with an earlier script |
 | **Seeing what happens.** Cards for the units and toolheads, with small spools and connecting lines. | A live picture of the printer: every unit, spool, tube and toolhead, and the carriage during a print. | Simulated |
 
@@ -160,6 +160,7 @@ Before you start:
 
 - **Root Access** is on, and the printer has internet access.
 - The printer is idle, and all toolheads are unloaded.
+- Your ACE units are connected and switched on, if you have them already.
 
 Open a root SSH session on the printer and run this line:
 
@@ -167,9 +168,16 @@ Open a root SSH session on the printer and run this line:
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh
 ```
 
-The package has everything in it: the program, the page and the touchscreen pages. On a printer that can show our touchscreen pages, the installer asks if you want them.
+**This one line installs everything.** It asks once. Type `y`, and it does the rest by itself:
 
-The same line installs, updates and repairs. It also changes the original multiACE to MultiAce Pro and keeps your settings. When it is finished, open `http://PRINTER-IP/multiacepro/`.
+1. MultiAce Pro and its page
+2. our Home and Filament pages on the printer's touchscreen, [if they fit its firmware](docs/U1-FIRMWARE.md#our-touchscreen-pages)
+3. the open firmware ACE2-Open on every ACE 2 Pro, which reads Bambu Lab and other tags
+4. one restart of the printer, when it is needed
+
+Type `c` instead to choose the parts. ACE2-Open is community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research), not from Anycubic. It may end the warranty of the unit, and in rare cases a unit can stay unusable. Do not cut the power until the installer is done.
+
+The same line installs, updates and repairs, and it adds what is missing, for example after you have connected another unit. It also changes the original multiACE to MultiAce Pro and keeps your settings. When it is finished, open `http://PRINTER-IP/multiacepro/`.
 
 To see first what would happen, without changing anything:
 
@@ -181,11 +189,7 @@ New to SSH? The [step-by-step guide](docs/INSTALL.md) covers Windows, Mac and Li
 
 ### ACE firmware
 
-For Bambu Lab and other tags, an ACE 2 Pro needs ACE2-Open 1.1.60O, community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research). In the page, open **Devices**, **ACE 2 Pro firmware** and press **Update ACE firmware**. Or use the installer:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --ace-firmware
-```
+The install line above includes it. For Bambu Lab and other tags, an ACE 2 Pro needs ACE2-Open 1.1.60O. You can also install it later in the page: open **Devices**, **ACE 2 Pro firmware** and press **Update ACE firmware**.
 
 ![The firmware update of four units, one after another](docs/img/ace-firmware.webp)
 

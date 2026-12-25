@@ -141,7 +141,14 @@ def serve(port, handler):
 # holds another answer to that request: "refused", "running" (refused, because
 # somebody else's update runs) or "lost" (started, but no answer arrives).
 UVICORN = '''
-import http.server, json, os, re, sys
+import http.server, json, os, re, sys, time
+UP = time.time()
+def units():
+    """One unit that can be updated, or what the case has put into
+    /tmp/acefw-units: [[seconds after the start of the page, unit], ...]"""
+    one = {"ace": 0, "number": 1, "model": "ACE 2 Pro", "firmware": "1.1.31", "state": "can_update"}
+    if not os.path.exists("/tmp/acefw-units"): return [one]
+    return [dict(one, **u) for t, u in json.load(open("/tmp/acefw-units")) if time.time() - UP >= t]
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
@@ -164,7 +171,7 @@ class H(http.server.BaseHTTPRequestHandler):
              "/api/acefw/status": {"state": "flashing" if os.path.exists(flash) else "error" if os.path.exists("/tmp/acefw-card-error") else "idle"},
              "/api/acefw/auto": {"target": "1.1.60O", "stock": "1.1.31", "note": "",
                  "running": os.path.exists("/tmp/acefw-refused") and open("/tmp/acefw-start").read() == "running",
-                 "units": [{"ace": 0, "number": 1, "model": "ACE 2 Pro", "firmware": "1.1.31", "state": "can_update"}]},
+                 "units": units()},
              "/api/acefw/auto/status": {"state": "idle", "index": 0, "total": 0, "msg": "", "results": []}}.get(self.path)
         if self.path == "/api/acefw/auto/status" and os.path.exists("/tmp/acefw-started"):
             d = json.load(open("/tmp/acefw-run.json"))
@@ -302,7 +309,7 @@ def env(**extra):
     path = "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     if os.path.isdir("/bbox"): path = "/usr/local/bin:/bbox:" + path
     e = {"PATH": path, "HOME": "/root", "MULTIACE_API_URL": "http://127.0.0.1:8099",
-         "MULTIACE_WAIT_KLIPPER": "14", "MULTIACE_WAIT_PAGE": "14", "MULTIACE_BUSY_PAUSE": "0",
+         "MULTIACE_WAIT_KLIPPER": "14", "MULTIACE_WAIT_PAGE": "14", "MULTIACE_WAIT_UNITS": "6", "MULTIACE_BUSY_PAUSE": "0",
          "MULTIACE_NEED_MB": "5", "SSH_CONNECTION": "192.168.1.9 50000 192.168.1.50 22"}
     if os.path.exists("/tmp/boot-id"): e["MULTIACE_BOOT_ID"] = "/tmp/boot-id"
     e.update(extra)
@@ -313,7 +320,8 @@ def shell():
 
 def install(*args, script=None, answer=None, extra=None, user=None):
     """Exactly the documented way: the script arrives on standard input.
-    Without `answer` there is no terminal, as with ssh HOST "command"."""
+    Without `answer` there is no terminal, as with ssh HOST "command".
+    `answer`: one for each question, in their order."""
     text = script if script is not None else open(SRC + "/install.sh", "rb").read()
     cmd = shell() + (["-s", "--"] + list(args) if args else [])
     if answer is None:
@@ -328,7 +336,8 @@ def install(*args, script=None, answer=None, extra=None, user=None):
     os.close(rfd)
     os.write(wfd, text) if len(text) < 60000 else check(False, "script fits in a pipe")
     os.close(wfd)
-    out, sent = b"", False
+    answers = [answer] if isinstance(answer, str) else list(answer)
+    out, sent = b"", 0
     end = time.time() + 110
     while time.time() < end:
         if select.select([tty], [], [], 0.5)[0]:
@@ -336,10 +345,11 @@ def install(*args, script=None, answer=None, extra=None, user=None):
             except OSError: break
             if not b: break
             out += b
-        if b"[y/N]" in out and not sent:
-            sent = True
-            os.write(tty, answer.encode() + b"\n")
+        if out.count(b"[y/N] ") + out.count(b"[y/c/n] ") > sent:
+            check(sent < len(answers), "no more questions than expected", out.decode(errors="replace"))
+            os.write(tty, answers[sent].encode() + b"\n"); sent += 1
     _, st = os.waitpid(pid, 0)
+    check(sent == len(answers), "every question was asked", out.decode(errors="replace"))
     return os.waitstatus_to_exitcode(st), out.decode(errors="replace")
 
 def on_terminal(*args, login=False):
@@ -618,7 +628,7 @@ def versions():
     # The shown command keeps the other options.
     out = refused(4, "OLDER", "--version", "v2.00", "--no-reboot")
     check("--version v2.00 --no-reboot --yes" in out, "options are repeated", out)
-    rc, out = install("--version", "2.00", answer="y")
+    rc, out = install("--version", "2.00", answer=("y", "c", "n", "n"))
     check(rc == 0 and version_installed() == "2.00", "goes back after a yes on the terminal", out)
     settings_kept()
 
@@ -869,6 +879,7 @@ def connection_lost():
                 os.dup2(rfd, 0); os.close(wfd)
                 os.execvpe(shell()[0], shell(), env())
             os.close(rfd); os.write(wfd, text); os.close(wfd)
+            os.write(out, b"c\nn\nn\n")
         else:
             p = subprocess.Popen(shell(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env(), start_new_session=True)
             p.stdin.write(text); p.stdin.close(); out, pid = p.stdout.fileno(), p.pid
@@ -1135,13 +1146,120 @@ def screen_question():
     installed(VERSION)
     rc, out = install()
     check(rc == 0 and "add --screen" in out and not os.path.exists(FAKE), "without a terminal it is only named", out)
-    rc, out = install(answer="n")
+    rc, out = install(answer=("c", "n", "n"))
     check(rc == 0 and "stays Snapmaker's own" in out and not os.path.exists(FAKE), "no means no", out)
     check(events() == ["klipper-restart"] * 2, "no restart of the printer for it", str(events()))
-    rc, out = install(answer="y")
+    rc, out = install(answer=("c", "n", "y"))
     check(rc == 0 and read(FAKE).strip() == "1.0.0" and os.path.exists(KEPT), "yes installs it", out)
+    check(not os.path.exists("/tmp/acefw-started"), "and no ACE firmware", out)
     check(events()[-2:] == ["klipper-restart", "screen-install"] or wait_reboot(), "it comes after Klipper", str(events()))
     check(wait_reboot(), "the printer restarts once", str(events()))
+
+DONE = dict(RUNNING, state="done", msg="All units are done.", results=[{"ace": 0, "ok": True, "msg": "1.1.60O"}])
+ALL = ["klipper-restart", "screen-install", "reboot"]
+
+def everything_new(units=None):
+    printer(debug=False)
+    World.releases[PRO] = [with_screen()]
+    write("/tmp/acefw-run.json", json.dumps(DONE))
+    if units is not None: write("/tmp/acefw-units", json.dumps(units))
+
+@case
+def everything_in_one_line():
+    """The documented line on a new printer: one question, then the program,
+    the page, the touchscreen, the ACE firmware and one restart."""
+    everything_new()
+    rc, out = install(answer="y")
+    check(rc == 0 and version_installed() == VERSION, "the program", out)
+    check("not from Anycubic" in out and "stay unusable" in out, "the risk is named before the answer", out)
+    check(read(FAKE).strip() == "1.0.0", "the touchscreen", out)
+    check(os.path.exists("/tmp/acefw-started") and "All units are done." in out, "the ACE firmware", out)
+    check("Type yes to go on" not in out and "Next step: ACE firmware" not in out, "nothing is left to do", out)
+    check(wait_reboot() and events() == ALL, "one restart at the end", str(events()))
+
+@case
+def everything_without_terminal():
+    everything_new()
+    rc, out = install()
+    check(rc == 0 and "--all" in out and not os.path.exists(FAKE) and not os.path.exists("/tmp/acefw-started"), "without a terminal the rest is only named", out)
+    check(wait_reboot(), "restart")
+    time.sleep(2); os.unlink(EVENTS)
+    rc, out = install("--all")
+    check(rc == 0 and os.path.exists(FAKE) and os.path.exists("/tmp/acefw-started"), "--all installs everything", out)
+    check(wait_reboot() and events() == ALL, "one restart at the end", str(events()))
+
+@case
+def everything_stopped():
+    everything_new()
+    refused(4, "Stopped", answer="n")
+    refused(4, "Stopped", answer="")
+
+@case
+def everything_choose():
+    everything_new()
+    rc, out = install(answer=("c", "y", "n"))
+    check(rc == 0 and os.path.exists("/tmp/acefw-started") and not os.path.exists(FAKE), "only the ACE firmware", out)
+    check(wait_reboot() and events() == ["klipper-restart", "reboot"], "one restart at the end", str(events()))
+
+@case
+def everything_is_there():
+    """An update of a complete installation asks nothing."""
+    everything_new([[0, {"state": "current", "firmware": "1.1.60O"}]])
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    check(rc == 0 and os.path.exists(FAKE), "the touchscreen is there", out)
+    rc, out = install(answer=())
+    check(rc == 0 and "can install everything" not in out and not os.path.exists("/tmp/acefw-started"), "no question", out)
+
+@case
+def everything_only_what_was_named():
+    """What the question did not name is not installed, also after a yes."""
+    everything_new([[0, {"state": "current", "firmware": "1.1.60O"}]])
+    installed(VERSION)
+    pid, tty = on_terminal("--no-reboot")
+    out = read_until(tty, "[y/c/n]")
+    check("ACE2-Open" not in out and "touchscreen" in out, "only the touchscreen is offered", out)
+    write("/tmp/acefw-units", "[[0, {}]]")
+    os.write(tty, b"y\n")
+    out += read_until(tty, None); os.waitpid(pid, 0)
+    check(os.path.exists(FAKE) and not os.path.exists("/tmp/acefw-started"), "no firmware for a unit that came later", out)
+    write("/tmp/screen-off", " (off)")
+    rc, out = install("--no-reboot", answer="y")
+    check(rc == 0 and "as you chose" in out and events().count("screen-install") == 1, "pages that were switched off stay off", out)
+    check(os.path.exists("/tmp/acefw-started"), "the unit is updated now", out)
+    rc, out = install("--all", "--no-reboot")
+    check(rc == 0 and "as you chose" in out and events().count("screen-install") == 1, "the same with --all", out)
+
+@case
+def everything_after_a_failed_unit():
+    everything_new()
+    installed(VERSION)
+    write("/tmp/acefw-card-error", "")
+    refused(3, "partly written", "--all")
+
+@case
+def everything_names_what_is_left():
+    everything_new([[0, {}], [0, {"ace": 1, "number": 2, "state": "offline", "reason": "This unit is not connected."}]])
+    rc, out = install(answer="y")
+    check(rc == 0 and "Not updated now:" in out and "Unit 2: offline" in out and "run the same line again" in out, "it is said", out)
+    check(json.loads(read("/tmp/acefw-started"))["aces"] == [0], "the other one is updated")
+
+@case
+def everything_units_late():
+    """The units connect one after another after Klipper's restart."""
+    everything_new([[2, {}], [3, {"ace": 1, "number": 2}]])
+    rc, out = install(answer="y")
+    check(rc == 0 and "Waiting for the ACE units" in out, "it waits", out)
+    check(json.loads(read("/tmp/acefw-started"))["aces"] == [0, 1], "both units are updated", read("/tmp/acefw-started"))
+
+@case
+def everything_without_units():
+    """Installed before the units are connected: the rest is finished."""
+    everything_new([])
+    rc, out = install(answer="y")
+    check(rc == 0 and "No ACE unit found." in out and "run the same line again" in out, "it is said", out)
+    check(not os.path.exists("/tmp/acefw-started") and os.path.exists(FAKE), "the rest is installed", out)
+    check(wait_reboot() and events() == ALL, "and the printer restarts", str(events()))
 
 @case
 def screen_update_and_remove():

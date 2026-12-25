@@ -36,6 +36,8 @@ STATES = {"current": "up to date", "can_update": "update available",
           "newer": "newer version", "unsupported": "not supported",
           "offline": "offline", "busy": "busy"}
 SILENT_S = 120          # the service may be silent this long while it works
+UNITS_S = 90            # after a start the units need a moment to connect;
+                        # ace.py looks for late ones every 10 seconds
 
 
 class Fail(Exception):
@@ -99,6 +101,34 @@ class Api:
                        "Devices, Update firmware, type its password "
                        "there and start this command again without --file.")
         return got.get("version") or ""
+
+
+def overview(api, installer):
+    """The units. install.sh has just restarted Klipper: wait until they are
+    connected and the list stays the same for a moment."""
+    wait = float(os.environ.get("MULTIACE_WAIT_UNITS") or UNITS_S)
+    end, still = time.monotonic() + wait, wait * 0.28
+    said, seen, since = False, None, 0
+    while True:
+        why, ov = None, None
+        try:
+            ov = api.call("/acefw/auto")
+        except (Fail, OSError) as e:
+            why = e
+        now = [(u["ace"], u["state"]) for u in ov["units"]] if ov else None
+        if now != seen:
+            seen, since = now, time.monotonic()
+        ready = ov is not None and (ov["running"] or (
+            now and not any(st in ("offline", "busy") for _, st in now)
+            and time.monotonic() - since >= still))
+        if ready or not installer or time.monotonic() >= end:
+            if why is not None:
+                raise why
+            return ov
+        if not said:
+            said = True
+            print("Waiting for the ACE units", flush=True)
+        time.sleep(min(1, still))
 
 
 def numbers(ov):
@@ -178,7 +208,7 @@ def follow(api):
 def run(args):
     api = Api()
     try:
-        ov = api.call("/acefw/auto")
+        ov = overview(api, args.installer)
         if args.list:
             show(ov)
             return 0
@@ -190,12 +220,26 @@ def run(args):
         if not chosen:
             show(ov)
             print("There is nothing to update.")
+            if args.installer and not ov["units"]:
+                print("Connect the ACE units and run the same line again, or "
+                      "update them later in the page.")
             return 1 if any(u["state"] == "busy" for u in ov["units"]) else 0
         version = ov["stock"] if args.stock else ov["target"]
         print("%s %s:" % ("Test run for" if args.dry_run else "Firmware",
                           version))
         for n, u in chosen:
             print("  Unit %d: now %s" % (n, u.get("firmware") or "unknown"))
+        left = [] if args.ace else [
+            (n, u) for n, u in sorted(numbers(ov).items())
+            if u["state"] in ("offline", "busy", "unsupported")]
+        if left:
+            print("Not updated now:")
+        for n, u in left:
+            print("  Unit %d: %s. %s" % (
+                n, STATES[u["state"]], u.get("reason") or ""))
+        if args.installer:
+            print("If one of your units is missing here, connect it and run "
+                  "the same line again when this is done.")
         if not args.dry_run:
             print("Do not cut the power of the printer or of an ACE, and do "
                   "not start a print until this is done.")
@@ -276,6 +320,7 @@ def main(argv=None):
     # update was started. The same when the connection is lost; that signal
     # can arrive at any point, also while the error is being reported.
     installer = os.environ.get("MULTIACE_INSTALLER") == "1"
+    args.installer = installer
     args.started = False
     if installer:
         signal.signal(signal.SIGHUP,

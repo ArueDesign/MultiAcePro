@@ -91,7 +91,17 @@ Then install. Copy the whole line, paste it into the terminal and press Enter:
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh
 ```
 
-You will see lines like these. The versions and file names differ:
+The installer lists what it can install and asks once:
+
+| Answer | What happens |
+|---|---|
+| `y` | Everything: the program, the page, our touchscreen pages if they fit the printer's firmware, and [ACE2-Open](ACE-FIRMWARE.md) on every ACE 2 Pro that is connected. |
+| `c` | You choose: it asks about the ACE firmware and the touchscreen pages one by one. |
+| `n` | It stops and changes nothing. |
+
+Read [ACE firmware](ACE-FIRMWARE.md#do-you-need-it) before you answer `y`: ACE2-Open does not come from Anycubic, and you install it at your own risk. If your ACE units are not connected yet, that is fine. Run the same line again after [step 7](#7-connect-the-ace-units), or update them in the page.
+
+You will then see lines like these. The versions and file names differ:
 
 ```text
 MultiAce Pro installer
@@ -103,6 +113,15 @@ Backup:    /userdata/multiace-backups/multiace-20260101-120000.tar.gz
 Installing. This takes about a minute. Do not switch the printer off.
 Klipper is ready
 The page answers
+The touchscreen pages are installed
+
+ACE firmware
+Waiting for the ACE units
+Firmware 1.1.60O:
+  Unit 1: now 1.1.31
+...
+All units are done.
+
 Page:      http://192.168.1.50/multiacepro/
 The printer restarts now. The page answers again in two to three minutes.
 ```
@@ -112,10 +131,10 @@ After a first installation the printer restarts by itself and your connection en
 **In one step from your computer**, without logging in first:
 
 ```sh
-ssh root@192.168.1.50 "curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh"
+ssh -t root@192.168.1.50 "curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh"
 ```
 
-If the installer has to ask a question, add `-t` after `ssh` so that you can answer it.
+The `-t` is needed so that you can answer the question. To install everything without a question, end the line with `| sh -s -- --all` instead of `| sh`.
 
 **Already using multiACE?** The same line changes the original multiACE to MultiAce Pro and keeps your settings, spool list and slot labels. If your version is newer than this release, the installer asks first, because this would be a step back.
 
@@ -199,7 +218,7 @@ Then switch on the units and the printer.
 
 1. **Give each unit its place.** Open **Devices**. Every unit that was found is listed. Open **Device settings** on the card of a unit and choose its **Place**, MMU 1 to MMU 4. Press **Locate** to see which box it is. You can also give it a **Name** there. Press **Restart Firmware** when the button appears. A unit keeps its place even in another USB port.
 2. **Choose the mode.** Open **Settings**, **Mode** and select the mode that matches your tubes. The toolheads must be empty to change to or from normal mode.
-3. **Update the ACE firmware**, if you want to use Bambu Lab or OpenSpool tags. See [step 9](#9-ace-firmware-and-tags).
+3. **Check the ACE firmware**, if you want to use Bambu Lab or other tags. If the units were not connected during the installation, run the install line again or use the page. See [step 9](#9-ace-firmware-and-tags).
 4. **Insert a spool.** Push the filament into a slot until the unit pulls it in. Insert one spool at a time and wait until the unit is still.
 5. **Measure the tubes.** Open **Calibration**. Choose the unit, the slot and the toolhead, then press **Measure this route** and follow the steps. Nothing is heated. Save the values, check them with **Verify** and repeat this for every route. Restart the printer at the end; the saved values are used from then on.
 6. **Test one slot.** On the Dashboard, press **Load** on a slot. The filament should arrive at the toolhead. Then press **Unload**.
@@ -287,7 +306,8 @@ Options go after `sh -s --`, for example `... | sh -s -- --check`.
 |---|---|
 | `--check` | Shows what is installed and what would happen. Changes nothing. |
 | `--version TAG` | Installs this release instead of the latest, for example `--version v2.10.0`. |
-| `--yes` | Answers yes to every question, also to the one about the touchscreen. Needed when there is no terminal to answer on. |
+| `--all` | Installs everything without asking, also the touchscreen pages and the ACE firmware. Works without a terminal. |
+| `--yes` | Answers yes to every question. Also installs the touchscreen pages, but not the ACE firmware. Needed when there is no terminal to answer on. |
 | `--no-reboot` | Does not restart the printer at the end. |
 | `--screen` | Installs our touchscreen pages without asking. Also repairs them. |
 | `--no-screen` | Keeps Snapmaker's own touchscreen. If our pages are installed, it only removes them: multiACE stays as it is, and it also works without internet. |
@@ -304,7 +324,8 @@ What the installer does, in this order:
 4. Installs the program and the page, and restarts Klipper. If the installation fails, the previous files are put back.
 5. Waits until Klipper and the page answer, then prints the address of the page.
 6. Installs the touchscreen pages, if you want them. If this step fails, the screen stays as it was, and the rest of the installation is not affected.
-7. Restarts the printer after a first installation, and when the touchscreen was changed.
+7. Writes ACE2-Open to the ACE 2 Pro units, one after another, if you want it.
+8. Restarts the printer after a first installation, and when the touchscreen was changed.
 
 It stops without changing anything while a print is running or paused, or when the state of the printer is unknown. It also stops when multiACE is part of the firmware image, because two installers for the same files would break both. See [multiACE belongs to the firmware](TROUBLESHOOTING.md#multiace-belongs-to-the-paxx-extended-firmware).
 

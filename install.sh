@@ -57,9 +57,12 @@ OPT_CHECK=0
 OPT_YES=0
 OPT_REBOOT=1
 OPT_ACEFW=0
+ACEFW_YES=0
+OPT_ALL=0
 OPT_UNINSTALL=0
 OPT_ORIGINAL=0
 OPT_SCREEN=""
+SCREEN_ASKED=0
 
 WORK=""
 HAVE_LOCK=0
@@ -82,8 +85,10 @@ usage() {
     cat <<EOF
 MultiAce Pro installer for the Snapmaker U1
 
-Install, update or repair (root SSH session on the printer):
+Install, update or repair everything (root SSH session on the printer):
   curl -fsSL $SCRIPT_URL | sh
+It asks once, then installs the program, the page, the touchscreen pages and
+the open firmware of the ACE 2 Pro units.
 
 With options:
   curl -fsSL $SCRIPT_URL | sh -s -- OPTION...
@@ -91,7 +96,9 @@ With options:
 Options:
   --version TAG    install this release instead of the latest, e.g. v2.10.0
   --check          show what is installed and what would happen, change nothing
-  --yes            answer yes to every question (needed without a terminal)
+  --all            install everything without asking, also without a terminal
+  --yes            answer yes to every question (needed without a terminal);
+                   the ACE firmware is written only with --all or --ace-firmware
   --no-reboot      do not restart the printer at the end
   --screen         install our touchscreen pages without asking
   --no-screen      keep Snapmaker's own touchscreen; if our pages are installed,
@@ -285,6 +292,15 @@ def flashing(*paths):
         return "failed"
     return "no" if all(s in ("idle", "done") for s in states) else "unknown"
 
+def acefw_open(path):
+    """'no' when the page knows the units and none waits for ACE2-Open."""
+    d = load(path)
+    units = d.get("units") if isinstance(d, dict) else None
+    # A unit that has not told its firmware or serial number yet may still do so.
+    done = units and all(u.get("state") in ("current", "newer") or u.get("state") == "unsupported"
+                         and "did not report" not in str(u.get("reason")) for u in units)
+    return "no" if done else "yes"
+
 def release(path):
     d = load(path)
     if not isinstance(d, dict):
@@ -340,7 +356,7 @@ def address():
     finally:
         s.close()
 
-cmds = {f.__name__: f for f in (compare, firmware, product, klippy, activity, flashing,
+cmds = {f.__name__: f for f in (compare, firmware, product, klippy, activity, flashing, acefw_open,
                                 release, lost_sections, update_repo, address)}
 print(cmds[sys.argv[1]](*sys.argv[2:]))
 PY
@@ -355,6 +371,7 @@ parse_options() {
             --version=*) OPT_VERSION="${1#--version=}" ;;
             --check) OPT_CHECK=1 ;;
             --yes|-y) OPT_YES=1 ;;
+            --all) OPT_ALL=1; OPT_YES=1; OPT_ACEFW=1 ;;
             --no-reboot) OPT_REBOOT=0 ;;
             --screen) OPT_SCREEN=yes ;;
             --no-screen) OPT_SCREEN=no ;;
@@ -557,6 +574,8 @@ require_idle() {
     case "$STATE" in
         idle|stopped)
             if [ "$FLASH" = failed ] && [ "$FAILED_OK" = 0 ]; then
+                [ "$OPT_ALL" = 0 ] || fail 3 "The last ACE firmware update ended with an error, and a unit may be only partly written." \
+                    "Leave the units powered and repair it first in the page (docs/ACE-FIRMWARE.md). Nothing was changed."
                 confirm "The last ACE firmware update ended with an error. If a unit was only partly written, repair it first in the page (docs/ACE-FIRMWARE.md): this command restarts Klipper and the page. Go on?"
                 FAILED_OK=1
             fi ;;
@@ -893,6 +912,54 @@ os.close(w)
 os.read(r, 1)' >/dev/null 2>&1 </dev/null || reboot
 }
 
+# One question for everything, before anything is changed. Without a terminal
+# and with --yes, --screen, --no-screen or --ace-firmware nothing is asked here.
+ask_all() {
+    [ "$OPT_YES$OPT_ORIGINAL$OPT_ACEFW$OPT_SCREEN" = 000 ] || return 0
+    screen_state "$SCREEN_KEPT"
+    fetch "$PAGE/api/acefw/auto" "$WORK/units.json" 15 || : >"$WORK/units.json"
+    _units="$(helper acefw_open "$WORK/units.json")"
+    if [ "$SCREEN_STATE" != none ] && [ "$_units" = no ]; then return 0; fi
+    if ! has_terminal; then
+        say "Not asked: the touchscreen pages and the ACE firmware. --all installs everything without a question"
+        return 0
+    fi
+    {
+        printf '\nThis run can install everything:\n\n'
+        printf '  - MultiAce Pro and its page\n'
+        [ "$SCREEN_STATE" != none ] || printf '%s\n' \
+            "  - Our Home and Filament pages on the printer's touchscreen, if they fit its" \
+            "    firmware. The other pages stay Snapmaker's, and --no-screen undoes it."
+        [ "$_units" = no ] || printf '%s\n' \
+            "  - ACE2-Open on every connected ACE 2 Pro, so that it reads the tags of Bambu Lab" \
+            "    and other brands. This is community firmware by Simon-CR, not from Anycubic." \
+            "    It may end the warranty, and in rare cases a unit can stay unusable for good."
+        printf '\nUnload all toolheads first. Do not cut the power of the printer or of an ACE until it is done.\n'
+        printf 'y = everything, c = choose, n = stop [y/c/n] '
+    } >/dev/tty
+    _answer=""
+    read -r _answer </dev/tty || _answer=""
+    case "$_answer" in
+        # Only what was named above.
+        y|Y|yes|YES|Yes)
+            [ "$SCREEN_STATE" != none ] || OPT_SCREEN=yes
+            [ "$_units" = no ] || { OPT_ACEFW=1; ACEFW_YES=1; } ;;
+        c|C|choose)
+            [ "$_units" = no ] || if ask "Install ACE2-Open on the ACE 2 Pro units?"; then OPT_ACEFW=1; ACEFW_YES=1; fi
+            [ "$SCREEN_STATE" != none ] || if ask "Install our Home and Filament pages on the touchscreen?"; then OPT_SCREEN=yes; else SCREEN_ASKED=1; fi ;;
+        *) fail 4 "Stopped. Nothing was changed." ;;
+    esac
+}
+
+# ask QUESTION: a part of the installation; no is an answer, not a stop.
+ask() {
+    printf '%s [y/N] ' "$1" >/dev/tty
+    _answer=""
+    read -r _answer </dev/tty || _answer=""
+    case "$_answer" in y|Y|yes|YES|Yes) return 0 ;; esac
+    return 1
+}
+
 run_ace_firmware() {
     _tool=""
     for _p in "$WEB/tools/ace_firmware.py" "$WEB/backend/ace_firmware.py" "$LAVA/multiace/tools/ace_firmware.py"; do
@@ -904,7 +971,7 @@ run_ace_firmware() {
     # From here on only two ends of the tool mean that no unit is being
     # written or half written: exit code 0, and 3, which it gives only to this
     # script and only when it ended before an update was started.
-    if [ "$OPT_YES" = 1 ]; then
+    if [ "$OPT_YES" = 1 ] || [ "$ACEFW_YES" = 1 ]; then
         ACEFW_RAN=1
         MULTIACE_INSTALLER=1 python3 "$_tool" --update --yes </dev/null
     elif has_terminal; then
@@ -1000,14 +1067,12 @@ plan_screen() {
         *) SCREEN_DO=install; say "Screen:    update from $SCREEN_STATE to $_new"; return 0 ;;
     esac
     if [ "$OPT_SCREEN" != yes ] && [ "$OPT_YES" = 0 ]; then
-        if ! has_terminal; then
+        if [ "$SCREEN_ASKED" = 1 ] || has_terminal; then
+            say "Screen:    stays Snapmaker's own"
+        else
             say "Screen:    our touchscreen pages are available, add --screen to install them"
-            return 0
         fi
-        printf '\n%s [y/N] ' "Also put our Home and Filament pages on the printer's touchscreen? All other pages stay Snapmaker's. The printer restarts once at the end, and --no-screen undoes it." >/dev/tty
-        _answer=""
-        read -r _answer </dev/tty || _answer=""
-        case "$_answer" in y|Y|yes|YES|Yes) ;; *) say "Screen:    stays Snapmaker's own"; return 0 ;; esac
+        return 0
     fi
     SCREEN_DO=install
     say "Screen:    our pages $_new"
@@ -1141,6 +1206,7 @@ do_install() {
     check_firmware
     require_idle
     [ -z "$QUESTION" ] || confirm "$QUESTION"
+    ask_all
     say "Now:       $ACTION"
     download
     plan_screen
