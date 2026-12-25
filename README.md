@@ -1,5 +1,8 @@
 # MultiAce Pro
 
+[![Join the Facebook group](https://img.shields.io/badge/Facebook-Join_the_group-1877F2?style=for-the-badge&logo=facebook&logoColor=white)](https://www.facebook.com/groups/multiacepro)
+[![Join the Telegram group](https://img.shields.io/badge/Telegram-Join_the_group-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/multiacepro)
+
 **Your Anycubic ACE 2 Pro reads the RFID tag straight from the spool, on the Snapmaker U1.** Put a spool in, wait about half a minute, and the slot shows its material, type, colour and brand. No scanning with a phone, no account, no typing.
 
 It reads Bambu Lab, Anycubic, OpenSpool, TigerTag, Elegoo, OpenTag3D, SpoolEase and QIDI tags, and you can [add your own format](docs/ADD-A-TAG.md). [How each one was tested](#supported-filament-tags).
