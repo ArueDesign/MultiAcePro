@@ -1057,6 +1057,7 @@ def firmware_declined():
 def firmware_question_interrupted():
     def end(tty):
         out = read_until(tty, QUESTION)
+        time.sleep(1)    # Python misses a signal between the prompt and its read
         os.write(tty, b"\x03")
         return out + read_until(tty, None)
     ended_before_start(*firmware_run(RUNNING, end, args=(), started=False))
