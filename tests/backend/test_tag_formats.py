@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import time
 import unittest
 from pathlib import Path
@@ -274,9 +275,21 @@ class Formats(Case):
             main._tag_store.decoder_paths = paths
 
     def test_no_cache_next_to_the_decoder(self):
-        self.ok("GET", "/tag-formats")
-        self.assertFalse(os.path.exists(os.path.join(
-            os.path.dirname(fakes.DECODER), "__pycache__")))
+        # In a copy: the folder in the repository may have a cache of its own.
+        folder = Path(fakes.TMP, "decoder")
+        shutil.copytree(Path(fakes.DECODER).parent, folder,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        store = main._tag_store
+        paths, store.decoder_paths = store.decoder_paths, [
+            folder / Path(fakes.DECODER).name]
+        before = sys.dont_write_bytecode
+        sys.dont_write_bytecode = False
+        try:
+            self.ok("GET", "/tag-formats")
+        finally:
+            sys.dont_write_bytecode = before
+            store.decoder_paths = paths
+        self.assertFalse((folder / "__pycache__").exists())
 
 
 class Try(Case):
