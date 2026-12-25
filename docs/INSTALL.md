@@ -236,7 +236,7 @@ What a unit reads depends on its firmware:
 | OpenSpool, TigerTag, Elegoo, OpenTag3D and other [supported tags](../README.md#supported-filament-tags) | no | yes |
 | Any other tag with a readable number | no | as a number that you link to a spool |
 
-How to install ACE2-Open, and how to go back, is described in [ACE firmware](ACE-FIRMWARE.md).
+The install line in [step 5](#5-install-multiace-pro) already puts ACE2-Open on every connected ACE 2 Pro when you answer `y`. If you connected a unit later, run the same line again. The way back is described in [ACE firmware](ACE-FIRMWARE.md).
 
 ### Bambu Lab spools
 

@@ -1,5 +1,7 @@
 # ACE firmware
 
+**You do not need a separate step for this.** The [install line](../README.md#install) already puts this firmware on every connected ACE 2 Pro when you answer `y`. Use this page to read about the risk, to update a unit by itself, or to go back.
+
 This page is about the firmware inside the **ACE 2 Pro**. The firmware of the printer is described in [U1 firmware](U1-FIRMWARE.md).
 
 - [Do you need it?](#do-you-need-it)

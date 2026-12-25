@@ -34,7 +34,7 @@ MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page
 2. The slot fills in the material, the type (such as Matte or Glow), the colour, the brand and the weight of a full spool.
 3. Print. The tag is only read. Nothing on the spool is changed.
 
-**What you need:** an ACE 2 Pro with ACE2-Open 1.1.60O, the free community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research). The page can [install it](docs/ACE-FIRMWARE.md).
+**What you need:** an ACE 2 Pro. The firmware that reads the tags, ACE2-Open 1.1.60O by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research), is part of the installation. The [install line](#install) puts it on your units.
 
 **How it was tested:** three real Bambu Lab spools (PLA Basic, PLA Matte and PLA Glow) on our own printer. Two timed inserts took 26 and 32 seconds.
 
@@ -102,7 +102,7 @@ The page speaks English, German, Turkish and Chinese, in a light and a dark vers
 
 ![How a tag becomes a spool: tag, ACE unit, MultiAce Pro, slot, spool list](docs/img/tags.webp)
 
-This table is for an ACE 2 Pro with the [ACE2-Open firmware](#ace-firmware). With Anycubic's own firmware, a unit reads Anycubic tags only.
+This table is for an ACE 2 Pro with ACE2-Open, which the [install line](#install) includes. With Anycubic's own firmware, a unit reads Anycubic tags only.
 
 | Tag | Read | Write | How it was tested |
 |---|---|---|---|
@@ -168,14 +168,18 @@ Open a root SSH session on the printer and run this line:
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh
 ```
 
-**This one line installs everything.** It asks once. Type `y`, and it does the rest by itself:
+**This one line installs everything, also the firmware of your ACE 2 Pro units.** It asks once. Type `y`, and it does the rest by itself:
 
 1. MultiAce Pro and its page
 2. our Home and Filament pages on the printer's touchscreen, [if they fit its firmware](docs/U1-FIRMWARE.md#our-touchscreen-pages)
-3. the open firmware ACE2-Open on every ACE 2 Pro, which reads Bambu Lab and other tags
+3. the firmware for every connected ACE 2 Pro (ACE2-Open 1.1.60O), which reads Bambu Lab and other tags
 4. one restart of the printer, when it is needed
 
-Type `c` instead to choose the parts. ACE2-Open is community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research), not from Anycubic. It may end the warranty of the unit, and in rare cases a unit can stay unusable. Do not cut the power until the installer is done.
+![The firmware update of four units, one after another](docs/img/ace-firmware.webp)
+
+The ACE units are updated one after another. If one fails, the others are left alone.
+
+Type `c` instead to choose the parts. ACE2-Open is community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research), not from Anycubic. It may end the warranty of the unit, and in rare cases a unit can stay unusable. Do not cut the power until the installer is done. The [ACE firmware guide](docs/ACE-FIRMWARE.md) explains the risk and the way back to Anycubic's firmware.
 
 The same line installs, updates and repairs, and it adds what is missing, for example after you have connected another unit. It also changes the original multiACE to MultiAce Pro and keeps your settings. When it is finished, open `http://PRINTER-IP/multiacepro/`.
 
@@ -186,14 +190,6 @@ curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install
 ```
 
 New to SSH? The [step-by-step guide](docs/INSTALL.md) covers Windows, Mac and Linux, and lists all options of the installer.
-
-### ACE firmware
-
-The install line above includes it. For Bambu Lab and other tags, an ACE 2 Pro needs ACE2-Open 1.1.60O. You can also install it later in the page: open **Devices**, **ACE 2 Pro firmware** and press **Update ACE firmware**.
-
-![The firmware update of four units, one after another](docs/img/ace-firmware.webp)
-
-Units are updated one after another. If one fails, the others are left alone. Please read [ACE firmware](docs/ACE-FIRMWARE.md) first; it also explains the way back.
 
 ### Update
 

@@ -1175,7 +1175,7 @@ def everything_in_one_line():
     check("not from Anycubic" in out and "stay unusable" in out, "the risk is named before the answer", out)
     check(read(FAKE).strip() == "1.0.0", "the touchscreen", out)
     check(os.path.exists("/tmp/acefw-started") and "All units are done." in out, "the ACE firmware", out)
-    check("Type yes to go on" not in out and "Next step: ACE firmware" not in out, "nothing is left to do", out)
+    check("Type yes to go on" not in out and "Not installed: the ACE firmware" not in out, "nothing is left to do", out)
     check(wait_reboot() and events() == ALL, "one restart at the end", str(events()))
 
 @case
@@ -1183,6 +1183,7 @@ def everything_without_terminal():
     everything_new()
     rc, out = install()
     check(rc == 0 and "--all" in out and not os.path.exists(FAKE) and not os.path.exists("/tmp/acefw-started"), "without a terminal the rest is only named", out)
+    check("Not installed: the ACE firmware" in out and "answer y" in out, "how to add the firmware", out)
     check(wait_reboot(), "restart")
     time.sleep(2); os.unlink(EVENTS)
     rc, out = install("--all")
@@ -1211,6 +1212,7 @@ def everything_is_there():
     check(rc == 0 and os.path.exists(FAKE), "the touchscreen is there", out)
     rc, out = install(answer=())
     check(rc == 0 and "can install everything" not in out and not os.path.exists("/tmp/acefw-started"), "no question", out)
+    check("Not installed: the ACE firmware" not in out, "a unit that has it is not named as open", out)
 
 @case
 def everything_only_what_was_named():

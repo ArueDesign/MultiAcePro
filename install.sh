@@ -63,6 +63,7 @@ OPT_UNINSTALL=0
 OPT_ORIGINAL=0
 OPT_SCREEN=""
 SCREEN_ASKED=0
+_units=""
 
 WORK=""
 HAVE_LOCK=0
@@ -1281,9 +1282,9 @@ do_install() {
     if [ "$OPT_ORIGINAL" = 1 ]; then
         say "Back to MultiAce Pro: curl -fsSL $SCRIPT_URL | sh"
     else
-        [ "$OPT_ACEFW" = 1 ] || say "Next step: ACE firmware. ACE 2 Pro units need the open firmware to read tags of other
-           brands. Open the page and choose \"ACE 2 Pro firmware\", or run:
-           curl -fsSL $SCRIPT_URL | sh -s -- --ace-firmware"
+        # Nothing is left to do when every unit has the open firmware already.
+        [ "$OPT_ACEFW" = 1 ] || [ "$_units" = no ] || say "Not installed: the ACE firmware that reads the tags of Bambu Lab and other brands.
+           To add it, run the same line again and answer y, or use --ace-firmware."
         [ "$EDITION" != none ] || say "Before the first use: unload all toolheads on the printer's screen."
         say "Support the project (voluntary): $SUPPORT_URL"
         say "Support decay71, the author of multiACE: $AUTHOR_URL"
