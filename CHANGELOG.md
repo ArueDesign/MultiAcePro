@@ -26,6 +26,7 @@ First release of MultiAce Pro, based on multiACE 2.01.1 by decay71.
 ### Page, installer and firmware
 
 - New page design with a live picture of the printer and one to four units, for computers and phones.
+- In the picture, the filament moves through the tube to the toolhead while it loads and back while it unloads. The printer does not report the exact position, so the way there is an estimate.
 - One-line installer with checks, checksum, backup, and the options `--check`, `--version`, `--ace-firmware`, `--original` and `--uninstall`.
 - ACE firmware update for one to four ACE 2 Pro units, one after another, in the page and on the command line, with the way back to Anycubic's version 1.1.31.
 - More filament brands in the slot menu: Bambu Lab, Overture, Polymaker, SUNLU, eSUN, Aliz, FDplast, NIT and Valment.

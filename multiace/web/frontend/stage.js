@@ -148,15 +148,37 @@ export async function createStage(root, on) {
       if (!src && !d.color) { u = data.aces.findIndex(a => a.active && !a.offline); if (u < 0) u = data.aces.findIndex(a => !a.offline); src = units[u] && units[u].spools[i]; }   // an empty head hangs on its slot
       const x = src ? src.x : HEAD.x[i];
       const {g, p} = paint(d.offline ? " off" : "", d.color);
-      g.classList.toggle("empty", !d.color); g.classList.toggle("fail", !!d.fail); g.classList.toggle("run", !!d.op);
+      g.classList.toggle("empty", !d.color); g.classList.toggle("fail", !!d.fail); g.classList.toggle("run", !!d.op); g.classList.toggle("back", d.op === "unloading");
       if (src && data.aces[u].offline) g.classList.add("off");
-      tubes.push({p, x, i, y: src ? units[u].y + units[u].h : B - LAYOUT.gapBody});
+      tubes.push({p, x, i, fed: !!d.color, y: src ? units[u].y + units[u].h : B - LAYOUT.gapBody});
     });
     lanes(); heads.forEach((h, i) => bend(i));
   }
   function bend(i) {
     const h = heads[i], x = HEAD.x[i] + h.x, y = B + HEAD.y + h.y - 6;
     tubes.forEach(t => { if (t.i !== i) return; const d = t.lane ? around(t, x, y) : route(t.x, t.y - 12, x, y); t.p.forEach(e => e.setAttribute("d", d)); });
+    if (fill[i] !== null && fill[i] < 1) pour(i);
+  }
+
+  // ---- filament in a tube: its tip travels to the head while loading and back while unloading. The printer does not report
+  // how far it is, so the tip stops shortly before the end and gets there when the printer says that the change is done. ----
+  const TRAVEL = 6000, SHORT = .93, fill = [null, null, null, null];
+  const goal = h => !h || !h.color ? 0 : h.op === "unloading" ? 1 - SHORT : h.op ? SHORT : 1;
+  function flow(dt) {
+    let on = false;
+    heads.forEach((h, i) => {
+      const d = data.heads[i], want = goal(d); let f = fill[i];
+      if (f === null) f = d && d.op ? (d.op === "unloading" ? 1 : 0) : want;                                     // first sight of this head
+      if (!d || !d.color || still.matches) f = want; else if (f !== want) { const s = dt / (d.op ? TRAVEL : 500); f = f < want ? Math.min(want, f + s) : Math.max(want, f - s); }
+      if (f !== want) on = true; if (f === fill[i] && f === 1) return; fill[i] = f; pour(i);
+    });
+    return on;
+  }
+  function pour(i) {
+    const f = fill[i], t = tubes.find(t => t.i === i && t.fed); if (!t || f === null) return; const [, , a, m] = t.p;
+    if (f >= 1) { a.style.strokeDasharray = m.style.strokeDasharray = ""; return; }
+    const l = a.getTotalLength(), n = Math.max(0, Math.floor(l * f / 26) - 1);                                    // the moving marks end before the tip
+    a.style.strokeDasharray = `${l * f} ${l + 9}`; m.style.strokeDasharray = n ? "9 17 ".repeat(n) + `0 ${l * 2}` : `0 ${l * 2}`;
   }
 
   // ---- gantry: the carriage fetches the head in use, prints with it and brings it back ----
@@ -181,7 +203,8 @@ export async function createStage(root, on) {
 
   // ---- clock: runs only while something moves ----
   let raf = 0, last = 0, seen = true, from = null;
-  const busy = () => g.plan.length || feed !== null || (data && data.heads.some(h => h.op)) || (data && data.printing && g.held >= 0);
+  let pouring = false;
+  const busy = () => pouring || g.plan.length || feed !== null || (data && data.heads.some(h => h.op)) || (data && data.printing && g.held >= 0);
   function frame(now) {
     raf = 0; if (!data) return; const dt = Math.min(50, now - (last || now)); last = now;
     if (g.plan.length) {
@@ -190,6 +213,7 @@ export async function createStage(root, on) {
       if (k === 1) { g.plan.shift(); from = null; if (s.then) s.then(); }
       place();
     } else if (data.printing && g.held >= 0) { g.t += dt / 1000; g.x = R / 2 + 112 * Math.sin(g.t * 1.7) * (.72 + .28 * Math.sin(g.t * .37)); g.y += (CAR.out - 5 + 5 * Math.sin(g.t * 1.1) - g.y) * .06; place(); }
+    pouring = flow(dt);
     units.forEach((u, a) => u.spools.forEach((sp, s) => { if (sp.on) { sp.shift += sp.dir * dt / (sp.dir > 0 && !sp.fast ? 5200 : 1500); paint(sp, s); } }));
     if (busy() && seen && !still.matches) raf = requestAnimationFrame(frame); else last = 0;
   }
@@ -223,7 +247,7 @@ export async function createStage(root, on) {
     if (d.printing && want < 0) want = g.held;                       // between two swaps the carriage keeps its head
     if (want !== g.want || first) { g.want = want; if (first && want < 0) place(); else { from = null; plan(); } }
     job.style.display = d.printing || d.paused ? "" : "none"; job.style.setProperty("--c", (d.heads[want] || {}).color || "#b9b9b6"); jobFill.style.height = Math.max(4, d.progress || 0) + "%";
-    place(); run();
+    place(); pouring = flow(0); run();
   }
   const ro = new ResizeObserver(() => { if (data && units.length === 1 && made !== "1" + (narrow() ? "n" : "")) update(data); else if (data && on) on(); }); ro.observe(root);
   // a little depth when the mouse moves over the picture

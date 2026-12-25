@@ -112,7 +112,7 @@ html[data-theme="new"] .ma-stage-t:hover { background: color-mix(in srgb, var(--
 .rg-wires { overflow: visible; fill: none; stroke-linecap: round; }
 .rg-wires path { fill: none; } .tb-a { stroke: rgba(0, 0, 0, .45); stroke-width: 12; } .tb-b { stroke: rgba(222, 226, 226, .62); stroke-width: 9.5; } .tb-f { stroke-width: 5.6; }
 .tb-m { stroke-width: 5.6; stroke-dasharray: 9 17; opacity: 0; filter: brightness(1.9) saturate(.8); } .tb-s { stroke: rgba(255, 255, 255, .6); stroke-width: 1.4; transform: translateX(-2.6px); }
-.tb.run .tb-m { opacity: .85; animation: ma-feed .55s linear infinite; } .tb.empty .tb-f, .tb.empty .tb-m { opacity: 0; } .tb.fail .tb-f { stroke-dasharray: 4 9; } .tb.empty { opacity: .5; } .tb.off { opacity: .4; } .tb.empty.off { opacity: .22; }
+.tb.run .tb-m { opacity: .85; animation: ma-feed .55s linear infinite; } .tb.back .tb-m { animation-direction: reverse; } .tb.empty .tb-f, .tb.empty .tb-m { opacity: 0; } .tb.fail .tb-f { stroke-dasharray: 4 9; } .tb.empty { opacity: .5; } .tb.off { opacity: .4; } .tb.empty.off { opacity: .22; }
 @keyframes ma-feed { to { stroke-dashoffset: -26; } }
 .rg-deck { isolation: isolate; } .rg-head { will-change: transform; } .rg-head img { width: 100%; height: 100%; filter: brightness(1.12) drop-shadow(0 5px 6px rgba(0, 0, 0, .55)); }
 .rg-head.held { z-index: 2; } .rg-head.off { opacity: .35; }

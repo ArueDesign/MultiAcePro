@@ -71,7 +71,7 @@
     var view = document.getElementById("maStage"); if (!view || !app.state.aces.length) return;
     if (!stage) {
       if (loading) return; loading = true;
-      import("./stage.js?v=77c3b36b81").then(function (m) { return m.createStage(view.querySelector(".ma-pic"), place); }).then(function (s) {
+      import("./stage.js?v=0d22269148").then(function (m) { return m.createStage(view.querySelector(".ma-pic"), place); }).then(function (s) {
         stage = s; window.__maStage = s; view.classList.add("ready"); last = ""; sync();
       }).catch(function (e) { console.warn("The picture could not load:", e); ma.canStage = false; });
       return;
