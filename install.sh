@@ -292,12 +292,15 @@ def release(path):
     tag = str(d.get("tag_name") or "")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", tag):
         return "error"
-    want = "multiace-%s.tar.gz" % tag
     urls = {}
     for a in d.get("assets") or []:
         u = str(a.get("browser_download_url") or "")
         if re.fullmatch(r"https?://[!-~]+", u):
             urls[u.rsplit("/", 1)[-1]] = u
+    # The second name is the one of the original multiACE.
+    for want in ("multiace-pro-%s.tar.gz" % tag, "multiace-%s.tar.gz" % tag):
+        if want in urls:
+            break
     return "%s\n%s\n%s" % (tag, urls.get(want, "-"), urls.get(want + ".sha256", "-"))
 
 def lost_sections(old, new):
@@ -614,7 +617,8 @@ find_release() {
     SHA_URL="$(printf '%s\n' "$_r" | sed -n 3p)"
     [ "$TAG" != error ] || fail 1 "GitHub's answer for $REPO could not be read. Nothing was changed."
     if [ "$TAR_URL" = - ] || [ "$SHA_URL" = - ]; then
-        fail 1 "Release $TAG has no file multiace-$TAG.tar.gz with a checksum. Nothing was changed."
+        _n=multiace-pro; [ "$OPT_ORIGINAL" != 1 ] || _n=multiace
+        fail 1 "Release $TAG has no file $_n-$TAG.tar.gz with a checksum. Nothing was changed."
     fi
     say "Release:   $PRODUCT ${TAG#v}"
     # Before 2.01, multiACE does not support firmware 2.2.
@@ -657,7 +661,7 @@ plan() {
 }
 
 download() {
-    say "Downloading multiace-$TAG.tar.gz"
+    say "Downloading ${TAR_URL##*/}"
     if ! fetch "$TAR_URL" "$WORK/release.tar.gz" 600; then
         fail 1 "The download failed. $(head -n 1 "$WORK/fetch.err" 2>/dev/null)" "Nothing was changed."
     fi

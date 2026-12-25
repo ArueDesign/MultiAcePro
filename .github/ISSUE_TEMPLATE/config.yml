@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Facebook group
+    url: https://www.facebook.com/groups/multiacepro
+    about: Questions, ideas and setups.
+  - name: Telegram group
+    url: https://t.me/multiacepro
+    about: Chat with other users.
   - name: Troubleshooting guide
     url: https://github.com/ArueDesign/MultiAcePro/blob/main/docs/TROUBLESHOOTING.md
     about: Most problems with the installation, the page, tags and USB are explained here.

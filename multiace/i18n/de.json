@@ -1351,6 +1351,10 @@
     "about": {
       "title": "Über",
       "source": "Quellcode",
+      "community": "Community",
+      "community_text": "Für Fragen und Austausch:",
+      "facebook": "Facebook-Gruppe",
+      "telegram": "Telegram-Gruppe",
       "based": "Basiert auf",
       "based_on": "multiACE von decay71",
       "credits": "Mitwirkende",

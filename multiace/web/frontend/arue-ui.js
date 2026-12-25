@@ -10,7 +10,7 @@
   var ma = Vue.reactive({
     stage: store(KEY) !== "0",
     canStage: !panel, spots: {}, ar: 1.13, whole: false, progress: 0, pics: true,
-    links: {repo: REPO, credits: REPO + "/blob/main/CREDITS.md", license: REPO + "/blob/main/LICENSE", fw: REPO + "/blob/main/docs/ACE-FIRMWARE.md", flash: REPO + "/blob/main/multiace/docs/ACE2_FLASH.md", flash1: REPO + "/blob/main/multiace/docs/GEN1_FLASH.md",
+    links: {repo: REPO, facebook: "https://www.facebook.com/groups/multiacepro", telegram: "https://t.me/multiacepro", credits: REPO + "/blob/main/CREDITS.md", license: REPO + "/blob/main/LICENSE", fw: REPO + "/blob/main/docs/ACE-FIRMWARE.md", flash: REPO + "/blob/main/multiace/docs/ACE2_FLASH.md", flash1: REPO + "/blob/main/multiace/docs/GEN1_FLASH.md",
       base: "https://github.com/decay71/multiACE", support: "https://aruedesign.ca/donate/?for=multiace-pro", author: "https://ko-fi.com/K3K610R4F9"},
     // The support card: once after an install or a new version, never in the panel and never during a print. Nothing is sent or counted.
     seen: store(SEEN) || "",

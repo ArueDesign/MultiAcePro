@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a tag such as v2.10.0 runs all tests, builds the archive and
 # publishes a release. install.sh and the update button in the page look for
-# exactly these two files: multiace-<tag>.tar.gz and multiace-<tag>.tar.gz.sha256
+# exactly these two files: multiace-pro-<tag>.tar.gz and multiace-pro-<tag>.tar.gz.sha256
 
 on:
   push:
@@ -47,8 +47,8 @@ jobs:
       - name: Built twice, the same archive
         run: |
           scripts/build-release.sh dist2
-          cmp "dist/multiace-$GITHUB_REF_NAME.tar.gz" "dist2/multiace-$GITHUB_REF_NAME.tar.gz"
-          cd dist && sha256sum -c "multiace-$GITHUB_REF_NAME.tar.gz.sha256"
+          cmp "dist/multiace-pro-$GITHUB_REF_NAME.tar.gz" "dist2/multiace-pro-$GITHUB_REF_NAME.tar.gz"
+          cd dist && sha256sum -c "multiace-pro-$GITHUB_REF_NAME.tar.gz.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release
@@ -71,7 +71,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name release --dir dist
-          cd dist && sha256sum -c "multiace-$GITHUB_REF_NAME.tar.gz.sha256"
+          cd dist && sha256sum -c "multiace-pro-$GITHUB_REF_NAME.tar.gz.sha256"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,10 +84,12 @@ jobs:
 
           One file has everything: the program, the page, and the touchscreen pages.
 
+          For discussion, join the [Facebook group](https://www.facebook.com/groups/multiacepro) or the [Telegram group](https://t.me/multiacepro).
+
           What changed: [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)
           EOF
           set -- --verify-tag --title "MultiAce Pro ${GITHUB_REF_NAME#v}" --notes-file notes.md
           case "$GITHUB_REF_NAME" in *-pre*) set -- "$@" --prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" "$@" \
-            "dist/multiace-$GITHUB_REF_NAME.tar.gz" \
-            "dist/multiace-$GITHUB_REF_NAME.tar.gz.sha256"
+            "dist/multiace-pro-$GITHUB_REF_NAME.tar.gz" \
+            "dist/multiace-pro-$GITHUB_REF_NAME.tar.gz.sha256"

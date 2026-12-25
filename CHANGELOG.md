@@ -7,9 +7,10 @@ MultiAce Pro has its own version numbers since 2.10.0. Each entry names the vers
 Based on multiACE 2.01.1 by decay71.
 
 - **Our own pages on the printer's touchscreen.** Home and Filament show the printer with the ACE units and their spools. All other pages stay Snapmaker's own. The installer asks whether you want them, and `--no-screen` goes back to Snapmaker's screen.
-- One package: the program, the page and the touchscreen pages are in one release file and one install line.
+- One package: the program, the page and the touchscreen pages are in one release file, `multiace-pro-v2.12.0.tar.gz`, and one install line.
 - **The page has its own address: `http://PRINTER-IP/multiacepro/`.** The old one, `/multiace/`, leads there. Slicers and other programs that use `/multiace/api` go on working.
 - New options of the installer: `--screen` and `--no-screen`.
+- There is a [Facebook group](https://www.facebook.com/groups/multiacepro) and a [Telegram group](https://t.me/multiacepro) for discussion. The links are also in the **About** part of the page.
 - New icon in the browser tab and on the home screen of a phone.
 - The guides named the wrong U1 firmware as the one we tested. It is 2.0.0-paxx12-24, not 2.1.2-paxx12-25.
 

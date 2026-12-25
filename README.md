@@ -1,6 +1,8 @@
 # MultiAce Pro
 
-**The Anycubic ACE 2 Pro on your Snapmaker U1 reads your Bambu Lab spools.** Put a spool in, wait about half a minute, and the slot shows its material, type, colour and brand. No scanning with a phone, no account, no typing.
+**Your Anycubic ACE 2 Pro reads the RFID tag straight from the spool, on the Snapmaker U1.** Put a spool in, wait about half a minute, and the slot shows its material, type, colour and brand. No scanning with a phone, no account, no typing.
+
+It reads Bambu Lab, Anycubic, OpenSpool, TigerTag, Elegoo, OpenTag3D, SpoolEase and QIDI tags, and you can [add your own format](docs/ADD-A-TAG.md). [How each one was tested](#supported-filament-tags).
 
 MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page for computer and phone. It is a free fork of [multiACE](https://github.com/decay71/multiACE) by decay71.
 
@@ -16,22 +18,22 @@ MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page
 
 <sub>All pictures of the page on this site show a simulated printer with example data.</sub>
 
-**[Install](#install)** | **[What we added](#what-was-missing-and-what-we-added)** | **[Supported tags](#supported-filament-tags)** | **[Your own tags](#your-own-tags)** | **[Hardware](#supported-hardware-and-firmware)** | **[Guides](#guides)** | **[Changelog](CHANGELOG.md)**
+**[Install](#install)** | **[What we added](#what-was-missing-and-what-we-added)** | **[Supported tags](#supported-filament-tags)** | **[Your own tags](#your-own-tags)** | **[Hardware](#supported-hardware-and-firmware)** | **[Guides](#guides)** | **[Community](#community)** | **[Changelog](CHANGELOG.md)**
 
 > [!NOTE]
 > Used on a real Snapmaker U1 with one ACE 2 Pro. Two to four units, other unit types and other firmware versions were tested in simulation only. Every feature below says how it was tested, and [reports from other setups](https://github.com/ArueDesign/MultiAcePro/issues/new?template=hardware_report.yml) are welcome.
 
-## Bambu Lab spools, read by themselves
+## RFID tags, read straight from the spool
 
 <p align="center"><img src="docs/img/bambu-spools.webp" width="560" alt="Four Bambu Lab spools in an ACE 2 Pro. The list below shows the material, type and brand that were read from each tag"></p>
 
-1. Put a genuine Bambu Lab spool into the ACE 2 Pro. The unit turns it until the tag is in front of the antenna.
+1. Put a spool with a tag into the ACE 2 Pro, for example a genuine Bambu Lab spool. The unit turns it until the tag is in front of the antenna.
 2. The slot fills in the material, the type (such as Matte or Glow), the colour, the brand and the weight of a full spool.
 3. Print. The tag is only read. Nothing on the spool is changed.
 
 **What you need:** an ACE 2 Pro with ACE2-Open 1.1.60O, the free community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research). The page can [install it](docs/ACE-FIRMWARE.md).
 
-**How it was tested:** three real spools (PLA Basic, PLA Matte and PLA Glow) on our own printer. Two timed inserts took 26 and 32 seconds.
+**How it was tested:** three real Bambu Lab spools (PLA Basic, PLA Matte and PLA Glow) on our own printer. Two timed inserts took 26 and 32 seconds.
 
 **Good to know:** The tag does not know how much filament is left. A refill needs its tag on the spool. During a print, a new spool is read when the print has ended. The first ACE Pro does not read Bambu Lab tags with MultiAce Pro.
 
@@ -228,6 +230,15 @@ Unload the toolheads first. Neither command changes the firmware inside the ACE 
 | [multiACE wiki](https://github.com/decay71/multiACE/wiki) | Everyday use, by the original project |
 
 Please report problems with MultiAce Pro [here](https://github.com/ArueDesign/MultiAcePro/issues), not to decay71, who does not support this version.
+
+## Community
+
+For discussion, questions and showing your setup, join a group:
+
+- **[Facebook group](https://www.facebook.com/groups/multiacepro)**
+- **[Telegram group](https://t.me/multiacepro)**
+
+Please report a problem as an [issue](https://github.com/ArueDesign/MultiAcePro/issues) as well, so that it is not lost in the chat.
 
 ## Take part
 

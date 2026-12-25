@@ -70,6 +70,41 @@ case "$OUTPUT" in
         ;;
 esac
 
+PRO_JSON="$(cat <<'JSON'
+[
+  {
+    "tag_name": "v1.11b",
+    "assets": [
+      {
+        "name": "multiace-v1.11b.tar.gz",
+        "browser_download_url": "https://example.invalid/multiace-v1.11b.tar.gz"
+      },
+      {
+        "name": "multiace-v1.11b.tar.gz.sha256",
+        "browser_download_url": "https://example.invalid/multiace-v1.11b.tar.gz.sha256"
+      },
+      {
+        "name": "multiace-pro-v1.11b.tar.gz",
+        "browser_download_url": "https://example.invalid/multiace-pro-v1.11b.tar.gz"
+      },
+      {
+        "name": "multiace-pro-v1.11b.tar.gz.sha256",
+        "browser_download_url": "https://example.invalid/multiace-pro-v1.11b.tar.gz.sha256"
+      }
+    ]
+  }
+]
+JSON
+)"
+OUTPUT="$(run_assets "$PRO_JSON")"
+case "$OUTPUT" in
+    *"TARBALL_URL=https://example.invalid/multiace-pro-v1.11b.tar.gz"*"SHA_URL=https://example.invalid/multiace-pro-v1.11b.tar.gz.sha256"*) ;;
+    *)
+        printf 'FAIL: updater did not select the MultiAce Pro archive:\n%s\n' "$OUTPUT" >&2
+        exit 1
+        ;;
+esac
+
 MANAGED_ONLY_JSON="$(cat <<'JSON'
 [
   {

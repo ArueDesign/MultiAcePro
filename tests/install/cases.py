@@ -56,6 +56,7 @@ class World:
     objects = {}
     releases = {}      # repo -> list of (tag, archive bytes, checksum text)
     requests = []
+    static_name = "pro-"           # "": a folder with files named as the original's
     release_error = None           # HTTP status instead of a release list
     # Path of a file: from the moment it exists a print is running.
     print_when = None
@@ -105,7 +106,7 @@ class Releases(Handler):
             self.send({"message": "no"}, World.release_error); return
         for repo, rels in World.releases.items():
             for i, (tag, data, digest) in enumerate(rels):
-                name = "multiace-%s.tar.gz" % tag
+                name = ("multiace-%s.tar.gz" if repo == ORIGINAL else "multiace-pro-%s.tar.gz") % tag
                 here = "http://127.0.0.1:8099/dl/%s/%s/" % (repo, tag)
                 if self.path == "/repos/%s/releases/tags/%s" % (repo, tag) or (
                         i == 0 and self.path == "/repos/%s/releases/latest" % repo):
@@ -120,7 +121,7 @@ class Releases(Handler):
                     self.send(digest.encode()); return
         if self.path == "/static/latest.txt":
             self.send((World.static + "\n").encode()); return
-        m = re.match(r"/static/multiace-(v[^/]+)\.tar\.gz(\.sha256)?$", self.path)
+        m = re.match(r"/static/multiace-%s(v[^/]+)\.tar\.gz(\.sha256)?$" % World.static_name, self.path)
         if m:
             for tag, data, digest in World.releases[PRO]:
                 if tag == m.group(1):
@@ -237,8 +238,8 @@ def archive(version=VERSION, original=False, change=None):
     pack = out + "/dist/screen.tar.gz"
     subprocess.run(["sh", out + "/scripts/build-release.sh", "/tmp/dist"], check=True, capture_output=True,
                    env=dict(os.environ, MULTIACE_SCREEN_PACKAGE=pack if os.path.exists(pack) else "none"))
-    with open("/tmp/dist/multiace-v%s.tar.gz" % version, "rb") as f: data = f.read()
-    return "v" + version, data, read("/tmp/dist/multiace-v%s.tar.gz.sha256" % version)
+    with open("/tmp/dist/multiace-pro-v%s.tar.gz" % version, "rb") as f: data = f.read()
+    return "v" + version, data, read("/tmp/dist/multiace-pro-v%s.tar.gz.sha256" % version)
 
 def installed(version, original=False, data=None):
     """Puts a version on the fake printer with multiACE's own installer."""
@@ -1482,6 +1483,13 @@ def page_updater():
     check(rc == 0 and version_installed() == VERSION and "done from=2.00" in out, "updated", out)
     check("please_reboot" not in out, "no restart of the printer is asked for", out)
     settings_kept()
+    # A folder on a web server with files that are named like the original's.
+    World.static_name = ""
+    rc, out = run("assets")
+    check(rc == 0 and "/static/multiace-%s.tar.gz\n" % TAG in out and "/static/multiace-%s.tar.gz.sha256" % TAG in out, "the old name is found as well", out)
+    World.static_name = "pro-"
+    rc, out = run("assets")
+    check(rc == 0 and "/static/multiace-pro-%s.tar.gz\n" % TAG in out, "the new name comes first", out)
     # --force passes the refusal, Klipper is restarted as well.
     World.objects = {}
     time.sleep(2)

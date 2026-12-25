@@ -202,4 +202,6 @@ Open an [issue](https://github.com/ArueDesign/MultiAcePro/issues) and add:
 - what you did, what you expected and what happened,
 - the matching log files. Look through them first and remove private data such as addresses, names and keys.
 
+For questions, there is a [Facebook group](https://www.facebook.com/groups/multiacepro) and a [Telegram group](https://t.me/multiacepro). Remove private data before you post a log or a picture there too.
+
 Please do not send problems with MultiAce Pro to decay71 or to the paxx12 project.

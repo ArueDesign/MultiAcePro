@@ -225,8 +225,11 @@ resolve_latest() {
             return 1
         fi
         PUBLISHED=""
-        TARBALL_URL="$STATIC_BASE/multiace-${LATEST}.tar.gz"
-        SHA_URL="$STATIC_BASE/multiace-${LATEST}.tar.gz.sha256"
+        TARBALL_URL="$STATIC_BASE/multiace-pro-${LATEST}.tar.gz"
+        # Without a file of that name there, the one of the original multiACE.
+        fetch_url "$TARBALL_URL.sha256" >/dev/null 2>&1 || \
+            TARBALL_URL="$STATIC_BASE/multiace-${LATEST}.tar.gz"
+        SHA_URL="$TARBALL_URL.sha256"
         return 0
     fi
     fetch_err="$(mktemp)"
@@ -250,9 +253,14 @@ resolve_latest() {
         echo "ERROR: could not parse latest tag from $API" >&2
         return 1
     fi
-    TARBALL_NAME="multiace-${LATEST}.tar.gz"
-    SHA_NAME="${TARBALL_NAME}.sha256"
+    TARBALL_NAME="multiace-pro-${LATEST}.tar.gz"
     TARBALL_URL="$(printf '%s\n' "$JSON" | json_asset_url "$TARBALL_NAME" || true)"
+    if [ -z "$TARBALL_URL" ]; then
+        # update_repo can name the original multiACE, its files are called so.
+        TARBALL_URL="$(printf '%s\n' "$JSON" | json_asset_url "multiace-${LATEST}.tar.gz" || true)"
+        if [ -n "$TARBALL_URL" ]; then TARBALL_NAME="multiace-${LATEST}.tar.gz"; fi
+    fi
+    SHA_NAME="${TARBALL_NAME}.sha256"
     SHA_URL="$(printf '%s\n' "$JSON" | json_asset_url "$SHA_NAME" || true)"
     if [ -z "$TARBALL_URL" ]; then
         echo "ERROR: release $LATEST is missing the exact standalone asset $TARBALL_NAME" >&2

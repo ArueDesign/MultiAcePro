@@ -1336,6 +1336,10 @@
     "about": {
       "title": "Hakkında",
       "source": "Kaynak kodu",
+      "community": "Topluluk",
+      "community_text": "Sorular ve sohbet için:",
+      "facebook": "Facebook grubu",
+      "telegram": "Telegram grubu",
       "based": "Temel aldığı proje",
       "based_on": "multiACE, decay71",
       "credits": "Katkıda bulunanlar",

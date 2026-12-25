@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the release files: multiace-v<VERSION>.tar.gz and its .sha256.
+# Builds the release files: multiace-pro-v<VERSION>.tar.gz and its .sha256.
 #   scripts/build-release.sh [OUTPUT-FOLDER]     (default: dist)
 # The names are the ones install.sh and multiace_update.sh look for. File
 # order, times, owners and modes are fixed, so the same source gives the same
@@ -92,7 +92,7 @@ packed = io.BytesIO()
 with gzip.GzipFile(filename="", fileobj=packed, mode="wb", compresslevel=9, mtime=0) as z:
     z.write(raw.getvalue())
 data = packed.getvalue()
-name = "multiace-v%s.tar.gz" % version
+name = "multiace-pro-v%s.tar.gz" % version
 with open(os.path.join(out, name), "wb") as f:
     f.write(data)
 digest = hashlib.sha256(data).hexdigest()

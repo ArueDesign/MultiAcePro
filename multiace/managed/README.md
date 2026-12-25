@@ -90,7 +90,7 @@ generates the change list using the categories in `.github/release.yml`; no
 hand-maintained changelog is required.
 
 The standalone updater selects only the release's exact
-`multiace-<tag>.tar.gz` archive and matching checksum. It will fail closed if
+`multiace-pro-<tag>.tar.gz` archive (for the original multiACE `multiace-<tag>.tar.gz`) and matching checksum. It will fail closed if
 either asset is missing or if checksum verification fails. The managed archive
 is never a candidate for the standalone installer. Package construction and
 publishing do not replace or alter the standalone installation path.

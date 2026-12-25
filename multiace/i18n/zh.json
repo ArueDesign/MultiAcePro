@@ -545,6 +545,10 @@
     "about": {
       "title": "关于",
       "source": "源代码",
+      "community": "社区",
+      "community_text": "提问与讨论：",
+      "facebook": "Facebook 群组",
+      "telegram": "Telegram 群组",
       "based": "基于",
       "based_on": "decay71 的 multiACE",
       "credits": "致谢",

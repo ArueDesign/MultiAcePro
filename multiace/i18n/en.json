@@ -1350,6 +1350,10 @@
     "about": {
       "title": "About",
       "source": "Source code",
+      "community": "Community",
+      "community_text": "For questions and discussion:",
+      "facebook": "Facebook group",
+      "telegram": "Telegram group",
       "based": "Based on",
       "based_on": "multiACE by decay71",
       "credits": "Credits",
