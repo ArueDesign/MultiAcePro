@@ -931,6 +931,8 @@ def _parse_state(status: dict) -> dict:
         "pickup_cleaning":    bool(ace.get("pickup_cleaning", False)),
         "confirm_commands":   bool(ace.get("confirm_commands", False)),
         "airprint_detection": bool(ace.get("airprint_detection", False)),
+        "tangle_detection": bool(ace.get("tangle_detection", False)),
+        "tangle_state": str(ace.get("tangle_state") or "none"),
         "quad_replenish": bool(ace.get("quad_replenish", False)),
         "purge_matrix": bool(ace.get("purge_matrix", True)),
         "purge_scale": _int_or(ace.get("purge_scale", 100), 100),

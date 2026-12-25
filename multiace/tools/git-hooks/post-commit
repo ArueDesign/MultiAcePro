@@ -35,6 +35,7 @@ TRACKED_FILES=(
     "multiace/klipper/extras/ace_rc522.py"
     "multiace/klipper/extras/ace_gen1_tunnel.py"
     "multiace/klipper/extras/ace_resistance.py"
+    "multiace/klipper/extras/ace_tangle.py"
     "multiace/klipper/extras/ace_display.py"
     "multiace/klipper/extras/ace_spool.py"
     "multiace/klipper/extras/ace_swap.py"

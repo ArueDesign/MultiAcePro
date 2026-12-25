@@ -47,6 +47,10 @@ WEB_INIT="/etc/init.d/S98multiace-web"
 INSTALL_LOG="$LAVA/printer_data/logs/multiace_install.log"
 LOCK="/tmp/multiace-pro-install.lock"
 RESTART_DUE="/tmp/multiace-restart-needed"
+# The touchscreen's own program: a copy stays here, for removing it later.
+SCREEN_KEPT="/oem/apps/multiace-screen.sh"
+SCREEN_PROG="/oem/apps/helixscreen/latest/bin/stockshim.so"
+SCREEN_BEFORE="/oem/apps/before-mp"
 
 OPT_VERSION=""
 OPT_CHECK=0
@@ -55,6 +59,7 @@ OPT_REBOOT=1
 OPT_ACEFW=0
 OPT_UNINSTALL=0
 OPT_ORIGINAL=0
+OPT_SCREEN=""
 
 WORK=""
 HAVE_LOCK=0
@@ -88,6 +93,9 @@ Options:
   --check          show what is installed and what would happen, change nothing
   --yes            answer yes to every question (needed without a terminal)
   --no-reboot      do not restart the printer at the end
+  --screen         install our touchscreen pages without asking
+  --no-screen      keep Snapmaker's own touchscreen; if our pages are installed,
+                   only take them off
   --ace-firmware   afterwards, update the firmware of the ACE 2 Pro units
   --original       go back to the original multiACE by decay71, keep the settings
   --uninstall      remove multiACE and restore the printer's own files
@@ -136,6 +144,8 @@ options_text() {
     [ "$OPT_UNINSTALL" = 1 ] && _o="$_o--uninstall "
     [ "$OPT_ACEFW" = 1 ] && _o="$_o--ace-firmware "
     [ "$OPT_REBOOT" = 0 ] && _o="$_o--no-reboot "
+    [ "$OPT_SCREEN" = yes ] && _o="$_o--screen "
+    [ "$OPT_SCREEN" = no ] && _o="$_o--no-screen "
     printf '%s' "$_o"
 }
 
@@ -343,6 +353,8 @@ parse_options() {
             --check) OPT_CHECK=1 ;;
             --yes|-y) OPT_YES=1 ;;
             --no-reboot) OPT_REBOOT=0 ;;
+            --screen) OPT_SCREEN=yes ;;
+            --no-screen) OPT_SCREEN=no ;;
             --ace-firmware) OPT_ACEFW=1 ;;
             --original) OPT_ORIGINAL=1 ;;
             --uninstall) OPT_UNINSTALL=1 ;;
@@ -358,6 +370,9 @@ parse_options() {
     esac
     if [ "$OPT_UNINSTALL" = 1 ] && [ "$((OPT_ORIGINAL + OPT_ACEFW))" -gt 0 ]; then
         fail 1 "--uninstall cannot be combined with --original or --ace-firmware."
+    fi
+    if [ "$OPT_SCREEN" = yes ] && [ "$((OPT_ORIGINAL + OPT_UNINSTALL))" -gt 0 ]; then
+        fail 1 "--screen is a part of MultiAce Pro and cannot be combined with --original or --uninstall."
     fi
     if [ "$OPT_ORIGINAL" = 1 ] && [ "$OPT_ACEFW" = 1 ]; then
         fail 1 "--ace-firmware is a part of MultiAce Pro and cannot be combined with --original."
@@ -850,7 +865,10 @@ page_address() {
     # shellcheck disable=SC2086
     [ -n "${SSH_CONNECTION:-}" ] && _ip="$(set -- $SSH_CONNECTION; printf '%s' "${3:-}")"
     case "$_ip" in *[!0-9.]*|"") _ip="$(helper address)" ;; esac
-    printf 'http://%s/multiace/' "${_ip:-PRINTER-IP}"
+    # The original multiACE has its page under /multiace/ only.
+    _page=multiace
+    grep -qs 'location /multiacepro/' /etc/nginx/fluidd.d/multiace-web.conf /etc/nginx/sites-available/fluidd && _page=multiacepro
+    printf 'http://%s/%s/' "${_ip:-PRINTER-IP}" "$_page"
 }
 
 # reboot_printer [TEXT]
@@ -895,11 +913,166 @@ run_ace_firmware() {
     fi
 }
 
+# ---- the touchscreen (optional, multiace/screen in the release) ----
+
+# screen_state SCRIPT: sets SCREEN_STATE to none, other, unknown or the
+# installed version of our pages. SCREEN_OFF=1: installed, but the user went
+# back to Snapmaker's screen in its menu.
+screen_state() {
+    SCREEN_STATE="none"; SCREEN_OFF=0
+    [ -f "$1" ] || return 0
+    _s="$(sh "$1" status 2>/dev/null </dev/null)" || _s="unknown"
+    case "$_s" in
+        none|other) SCREEN_STATE="$_s" ;;
+        "installed "*" (off)") SCREEN_OFF=1; _s="${_s#installed }"; SCREEN_STATE="${_s% (off)}" ;;
+        "installed "*) SCREEN_STATE="${_s#installed }" ;;
+        *) SCREEN_STATE="unknown" ;;
+    esac
+}
+
+screen_is_ours() { case "$SCREEN_STATE" in none|other|unknown) return 1 ;; esac; }
+
+# Also what is left when an earlier removal did not finish: screen.sh then
+# keeps the settings from before in this folder and has to run again.
+screen_is_left() {
+    screen_is_ours || [ -e "$SCREEN_PROG" ] || { [ -f "$SCREEN_KEPT" ] && [ -d "$SCREEN_BEFORE" ]; }
+}
+
+keep_screen_script() {
+    cp "$1" "$SCREEN_KEPT.new" 2>/dev/null && mv "$SCREEN_KEPT.new" "$SCREEN_KEPT" ||
+        warn "$SCREEN_KEPT could not be written. It is needed for --no-screen and --uninstall."
+}
+
+# Decides before anything is changed. SCREEN_DO: install, remove or empty.
+plan_screen() {
+    SCREEN_DO=""
+    _sh="$SRC/screen/screen.sh"
+    if [ "$OPT_SCREEN" = no ] || [ "$OPT_ORIGINAL" = 1 ]; then
+        [ -f "$SCREEN_KEPT" ] && _sh="$SCREEN_KEPT"
+        screen_state "$_sh"
+        if screen_is_left; then SCREEN_DO=remove; cp "$_sh" "$WORK/screen.sh"; fi
+        return 0
+    fi
+    if [ ! -f "$_sh" ] || [ ! -f "$SRC/screen/screen.tar.gz" ]; then
+        [ "$OPT_SCREEN" != yes ] || warn "release ${TAG#v} has no touchscreen pages."
+        return 0
+    fi
+    screen_state "$_sh"
+    _new="$(awk '$1 == "version" { print $2 }' "$SRC/screen/PACKAGE" 2>/dev/null)"
+    # Lost, or the pages were installed without this installer.
+    if screen_is_ours && [ ! -f "$SCREEN_KEPT" ]; then keep_screen_script "$_sh"; fi
+    # A new printer firmware can bring a screen program that nobody tried. The
+    # pages then switch themselves off, which is not the user's choice.
+    _fits=1; _why="$(sh "$_sh" check 2>&1 </dev/null)" || _fits=0
+    if [ "$SCREEN_OFF" = 1 ] && grep -qE '^[[:space:]]*gui[[:space:]]*[:=][[:space:]]*helixscreen' "$EXTENDED/extended2.cfg" 2>/dev/null; then
+        SCREEN_OFF=0; [ "$_fits" = 0 ] || [ "$SCREEN_STATE" != "$_new" ] || SCREEN_STATE="$_new (off)"
+    fi
+    if [ "$SCREEN_OFF" = 1 ] && [ "$OPT_SCREEN" != yes ]; then
+        say "Screen:    stays Snapmaker's own, as you chose. --screen switches our pages on again"
+        return 0
+    fi
+    if [ "$_fits" = 0 ] && screen_is_ours; then
+        warn "our touchscreen pages $SCREEN_STATE are installed, but they do not fit this printer firmware: $_why
+      Go back to Snapmaker's own screen with --no-screen until a release fits."
+        return 0
+    fi
+    if [ "$SCREEN_STATE" = "$_new" ] && [ "$OPT_SCREEN" != yes ]; then
+        say "Screen:    our touchscreen pages $_new are installed"
+        return 0
+    fi
+    if [ "$_fits" = 0 ]; then
+        if [ "$OPT_SCREEN" = yes ] || [ "$SCREEN_STATE" != none ]; then
+            warn "the touchscreen pages are not installed: $_why"
+        else
+            say "Screen:    stays Snapmaker's own. $_why"
+        fi
+        return 0
+    fi
+    case "$SCREEN_STATE" in
+        none) ;;
+        other|unknown)
+            warn "another program runs the printer's screen, so it is left alone."
+            return 0 ;;
+        *) SCREEN_DO=install; say "Screen:    update from $SCREEN_STATE to $_new"; return 0 ;;
+    esac
+    if [ "$OPT_SCREEN" != yes ] && [ "$OPT_YES" = 0 ]; then
+        if ! has_terminal; then
+            say "Screen:    our touchscreen pages are available, add --screen to install them"
+            return 0
+        fi
+        printf '\n%s [y/N] ' "Also put our Home and Filament pages on the printer's touchscreen? All other pages stay Snapmaker's. The printer restarts once at the end, and --no-screen undoes it." >/dev/tty
+        _answer=""
+        read -r _answer </dev/tty || _answer=""
+        case "$_answer" in y|Y|yes|YES|Yes) ;; *) say "Screen:    stays Snapmaker's own"; return 0 ;; esac
+    fi
+    SCREEN_DO=install
+    say "Screen:    our pages $_new"
+}
+
+# Runs after Klipper is ready again. A failure here never undoes the rest.
+# Returns 0 when the printer has to restart for the screen.
+run_screen() {
+    [ -n "$SCREEN_DO" ] || return 1
+    if [ "$SCREEN_DO" = remove ]; then
+        if detached sh "$WORK/screen.sh" remove >"$WORK/screen.log" 2>&1; then
+            rm -f "$SCREEN_KEPT"
+            say "The printer's screen is Snapmaker's own again after the restart"
+            return 0
+        fi
+        warn "our touchscreen pages could not be removed completely: $(tail -n 2 "$WORK/screen.log")
+      Run this installer with --no-screen to try again."
+        return 1
+    fi
+    if detached sh "$SRC/screen/screen.sh" install "$SRC/screen/screen.tar.gz" >"$WORK/screen.log" 2>&1; then
+        keep_screen_script "$SRC/screen/screen.sh"
+        say "The touchscreen pages are installed"
+        return 0
+    fi
+    warn "the touchscreen pages were not installed, the screen stays as it was: $(tail -n 2 "$WORK/screen.log")"
+    return 1
+}
+
+# Takes our pages off the touchscreen and leaves everything else alone. Works
+# without internet, with any firmware and while Klipper reports an error.
+do_screen_off() {
+    if [ -f "$SCREEN_KEPT" ]; then cp "$SCREEN_KEPT" "$WORK/screen.sh"; else
+        find_release
+        download
+        cp "$SRC/screen/screen.sh" "$WORK/screen.sh" 2>/dev/null ||
+            fail 1 "release ${TAG#v} has no touchscreen program. Nothing was changed."
+    fi
+    require_idle
+    say "Now:       remove our touchscreen pages, multiACE stays as it is"
+    SCREEN_DO=remove
+    begin_critical
+    if ! run_screen; then
+        say "Restart the printer when it is idle: a part may be removed already."
+        exit 1
+    fi
+    need_restart
+    finish_restart
+}
+
+# The end of the ways that only need a restart of the printer.
+finish_restart() {
+    if [ "$OPT_REBOOT" = 0 ]; then say "Restart the printer to finish."; return 0; fi
+    if ! may_restart; then
+        say ""
+        say "The printer was not restarted. $STATE_TEXT"
+        say "Restart the printer when it is idle, to finish."
+        cleanup
+        exit 3
+    fi
+    reboot_printer
+}
+
 do_check() {
     say "Would do:  $ACTION"
     [ -z "$QUESTION" ] || say "           It asks first: $QUESTION"
     _r="$(helper update_repo "$EXTENDED/ace.cfg")"
     [ -z "$_r" ] || say "Updates:   ace.cfg sets update_repo: $_r"
+    screen_state "$SCREEN_KEPT"
+    [ "$SCREEN_STATE" = none ] || say "Screen:    our touchscreen pages, version $SCREEN_STATE"
     if [ "$FW_STATE" = old ] || { [ "$FW_STATE" = new ] && [ "$OPT_ORIGINAL" = 0 ]; }; then
         say "Blocked:   firmware $FIRMWARE is not supported ($FW_MIN up to, not including, $FW_BELOW)"
         say "Nothing was changed."
@@ -916,12 +1089,20 @@ do_check() {
 
 do_uninstall() {
     _u="$STATE_DIR/uninstall_multiace.sh"
+    screen_state "$SCREEN_KEPT"
+    if [ ! -f "$_u" ] && screen_is_left; then
+        say "multiACE itself is not installed, our touchscreen pages still are."
+        do_screen_off
+        return 0
+    fi
     [ -f "$_u" ] || fail 1 "multiACE's uninstall program was not found at $_u." "Nothing was changed."
     require_idle
     confirm "Remove multiACE from this printer? Unload the toolheads first. The settings are removed too, a backup is kept. The spool list and your own tag formats stay on the printer."
     make_backup
     require_idle
     cp "$_u" "$WORK/uninstall.sh"
+    SCREEN_DO=""
+    if [ -f "$SCREEN_KEPT" ] && screen_is_left; then SCREEN_DO=remove; cp "$SCREEN_KEPT" "$WORK/screen.sh"; fi
     begin_critical
     if ! detached bash "$WORK/uninstall.sh" --yes >"$WORK/uninstall.log" 2>&1; then
         tail -n 15 "$WORK/uninstall.log" >&2
@@ -930,6 +1111,11 @@ do_uninstall() {
     fi
     need_restart
     say "multiACE is removed and the printer's own files are back."
+    if [ -z "$SCREEN_DO" ] && [ -e "$SCREEN_PROG" ]; then
+        warn "our touchscreen pages are still installed, $SCREEN_KEPT was not found.
+      Run this installer with --no-screen to take them off."
+    fi
+    run_screen || :
     say "The firmware inside the ACE units was not changed."
     [ ! -f "$CONFIG/persistent/multiace_spools.json" ] || say "The spool list was kept: $CONFIG/persistent/multiace_spools.json"
     for _f in "$STATE_DIR"/tag_formats/*.json; do
@@ -937,18 +1123,14 @@ do_uninstall() {
     done
     say "To put multiACE back with all settings: tar -xzf $BACKUP -C / && reboot"
     debug_left
-    if [ "$OPT_REBOOT" = 0 ]; then say "Restart the printer to finish."; return 0; fi
-    if ! may_restart; then
-        say ""
-        say "The printer was not restarted. $STATE_TEXT"
-        say "Restart the printer when it is idle, to finish."
-        cleanup
-        exit 3
-    fi
-    reboot_printer
+    finish_restart
 }
 
 do_install() {
+    if [ "$OPT_SCREEN" = no ] && [ "$OPT_CHECK$OPT_ORIGINAL$OPT_ACEFW$OPT_VERSION" = 000 ]; then
+        screen_state "$SCREEN_KEPT"
+        if screen_is_left; then do_screen_off; return 0; fi
+    fi
     find_release
     plan
     [ "$OPT_CHECK" = 1 ] && do_check
@@ -957,10 +1139,17 @@ do_install() {
     [ -z "$QUESTION" ] || confirm "$QUESTION"
     say "Now:       $ACTION"
     download
+    plan_screen
     make_backup
     # The download may have taken minutes.
     require_idle
     run_installer
+    # Back to Snapmaker's screen first: it must not depend on what follows.
+    _reboot=0
+    if [ "$SCREEN_DO" = remove ]; then
+        if run_screen; then _reboot=1; need_restart; fi
+        SCREEN_DO=""
+    fi
 
     # Someone may have started a print during the installation.
     if ! may_restart; then
@@ -968,12 +1157,12 @@ do_install() {
         say "Klipper was not restarted. $STATE_TEXT"
         say "The new program is installed. Restart the printer when it is idle."
         [ "$OPT_ACEFW" = 0 ] || say "The ACE firmware step was skipped. Run the same command again after the restart."
+        [ -z "$SCREEN_DO" ] || say "The touchscreen step was skipped. Run the same command again after the restart."
         debug_note
         cleanup
         exit 3
     fi
     say "Restarting Klipper with the new program"
-    _reboot=0
     # From this run (see run_installer) or held back in an earlier one.
     if [ "$EDITION" = none ] || [ "$DEBUG_BEFORE" = 0 ] || restart_due; then _reboot=1; fi
     if ! restart_klipper; then
@@ -983,6 +1172,7 @@ do_install() {
         say ""
         say "Klipper did not get ready after the installation (state: $KLIPPER_END). Do not print."
         say "Read the message on the printer's screen or in Fluidd, and $LAVA/printer_data/logs/klippy.log."
+        [ -z "$SCREEN_DO" ] || say "The touchscreen step was skipped."
         undo_text
         cleanup
         exit 1
@@ -995,6 +1185,8 @@ do_install() {
         warn "the page does not answer yet. The printer needs internet access during the first installation.
       See $INSTALL_LOG, then run the same command again."
     fi
+
+    if run_screen; then _reboot=1; need_restart; fi
 
     _acefw=0
     if [ "$OPT_ACEFW" = 1 ]; then

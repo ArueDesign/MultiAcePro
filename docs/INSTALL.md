@@ -95,15 +95,15 @@ You will see lines like these. The versions and file names differ:
 
 ```text
 MultiAce Pro installer
-Printer:   Snapmaker U1, firmware 2.1.2
+Printer:   Snapmaker U1, firmware 2.0.0
 Installed: no multiACE
-Release:   MultiAce Pro 2.10.0
+Release:   MultiAce Pro 2.12.0
 Checksum is correct
 Backup:    /userdata/multiace-backups/multiace-20260101-120000.tar.gz
 Installing. This takes about a minute. Do not switch the printer off.
 Klipper is ready
 The page answers
-Page:      http://192.168.1.50/multiace/
+Page:      http://192.168.1.50/multiacepro/
 The printer restarts now. The page answers again in two to three minutes.
 ```
 
@@ -123,7 +123,7 @@ If the installer stops, it says why. The messages are explained in [Troubleshoot
 
 ## 6. Open the page
 
-Open `http://192.168.1.50/multiace/` in a browser on your computer or phone.
+Open `http://192.168.1.50/multiacepro/` in a browser on your computer or phone.
 
 On a computer, the menu on the left shows **Dashboard**, the print functions, **Spools**, **Settings**, **Devices** and **Calibration**. On a phone, **Settings**, **Devices** and **Calibration** are behind **Config**: tap it first, then choose from the second row. Some messages write this as "Config, Devices". The page calls the ACE units **MMU 1** to **MMU 4**.
 
@@ -287,8 +287,10 @@ Options go after `sh -s --`, for example `... | sh -s -- --check`.
 |---|---|
 | `--check` | Shows what is installed and what would happen. Changes nothing. |
 | `--version TAG` | Installs this release instead of the latest, for example `--version v2.10.0`. |
-| `--yes` | Answers yes to every question. Needed when there is no terminal to answer on. |
+| `--yes` | Answers yes to every question, also to the one about the touchscreen. Needed when there is no terminal to answer on. |
 | `--no-reboot` | Does not restart the printer at the end. |
+| `--screen` | Installs our touchscreen pages without asking. Also repairs them. |
+| `--no-screen` | Keeps Snapmaker's own touchscreen. If our pages are installed, it only removes them: multiACE stays as it is, and it also works without internet. |
 | `--ace-firmware` | Afterwards, updates the firmware of the ACE 2 Pro units. |
 | `--original` | Goes back to the original multiACE by decay71 and keeps the settings. On U1 firmware 2.2, add `--version v2.01.1`. |
 | `--uninstall` | Removes multiACE and restores the printer's own files. |
@@ -301,7 +303,8 @@ What the installer does, in this order:
 3. Saves a backup of the current program and settings on the printer, and prints where it is.
 4. Installs the program and the page, and restarts Klipper. If the installation fails, the previous files are put back.
 5. Waits until Klipper and the page answer, then prints the address of the page.
-6. Restarts the printer after a first installation.
+6. Installs the touchscreen pages, if you want them. If this step fails, the screen stays as it was, and the rest of the installation is not affected.
+7. Restarts the printer after a first installation, and when the touchscreen was changed.
 
 It stops without changing anything while a print is running or paused, or when the state of the printer is unknown. It also stops when multiACE is part of the firmware image, because two installers for the same files would break both. See [multiACE belongs to the firmware](TROUBLESHOOTING.md#multiace-belongs-to-the-paxx-extended-firmware).
 
@@ -311,7 +314,7 @@ Sections that you added to `ace.cfg` yourself are not carried over by an update.
 
 The commands are in the [README](../README.md#go-back-or-uninstall). Unload the toolheads first.
 
-`--uninstall` removes the program and your settings; a backup stays on the printer. The spool list and your own tag formats stay as well, and a later installation finds them again. The program tells you where they are.
+`--uninstall` removes the program, our touchscreen pages and your settings; a backup stays on the printer. The spool list and your own tag formats stay as well, and a later installation finds them again. The program tells you where they are.
 
 The file `/oem/.debug` stays as well. It makes the printer keep changed system files after a restart, and other changes to your printer may need it. If nothing else needs it, remove it in a root SSH session. The printer then restarts:
 

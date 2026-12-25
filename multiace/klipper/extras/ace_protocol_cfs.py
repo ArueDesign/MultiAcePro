@@ -1108,6 +1108,7 @@ class AceProtocolCfs(AceProtocol):
         'move_reports': True,
         'self_stops_on_resistance': True,
         'has_decoder': False,
+        'has_assist_timer': False,
         'v1_fa_health_log': False,
         # No tag query on the box: the status carries the (empty)
         # identity, so the heartbeat never asks per slot.

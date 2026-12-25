@@ -2,13 +2,15 @@
   "name": "MultiAce Pro",
   "short_name": "MultiAce Pro",
   "description": "One to four Anycubic ACE units on the Snapmaker U1",
-  "start_url": "/multiace/",
-  "scope": "/multiace/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#1c1d1f",
   "background_color": "#1c1d1f",
   "icons": [
-    {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+    {"src": "multiace-pro.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+    {"src": "multiace-pro-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "multiace-pro-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
   ]
 }

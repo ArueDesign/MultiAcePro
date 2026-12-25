@@ -13,6 +13,7 @@ Files changed or added in December 2026, relative to the folder `multiace`:
 | Changed |
 |---|
 | `VERSION` |
+| `config/extended/ace.cfg` |
 | `docs/ACE2_FLASH.md` |
 | `i18n/de.json` |
 | `i18n/en.json` |
@@ -23,15 +24,21 @@ Files changed or added in December 2026, relative to the folder `multiace`:
 | `klipper/extras/ace.py` |
 | `klipper/extras/ace_gen1_tunnel.py` |
 | `klipper/extras/ace_protocol_ace2k.py` |
+| `klipper/extras/ace_protocol_cfs.py` |
+| `klipper/extras/ace_protocol_v1.py` |
+| `klipper/extras/ace_protocol_v2.py` |
 | `klipper/extras/ace_rc522.py` |
 | `klipper/extras/ace_settings.py` |
 | `klipper/extras/ace_spool.py` |
+| `klipper/extras/ace_unit.py` |
 | `klipper/kinematics/extruder_ace.py` (from multiACE 2.01.1) |
 | `managed/` |
+| `tools/git-hooks/post-commit` |
 | `tools/multiace_update.sh` |
+| `web/README.md` |
 | `web/backend/main.py` |
+| `web/deploy/multiace-web.nginx.conf` |
 | `web/frontend/app.js` |
-| `web/frontend/icon.svg` |
 | `web/frontend/index.html` |
 | `web/frontend/manifest.webmanifest` |
 | `web/frontend/style-new.css` |
@@ -40,6 +47,8 @@ Files changed or added in December 2026, relative to the folder `multiace`:
 | Added |
 |---|
 | `klipper/extras/ace_tag_formats.py` |
+| `klipper/extras/ace_tangle.py` |
+| `screen/` (installer of the touchscreen pages, and the changed HelixScreen, see below) |
 | `tag_formats/` |
 | `tools/ace_firmware.py` |
 | `web/backend/acefw_auto.py` |
@@ -51,6 +60,7 @@ Files changed or added in December 2026, relative to the folder `multiace`:
 | `web/frontend/arue-ui.js` |
 | `web/frontend/arue.css` |
 | `web/frontend/fonts/` (Archivo) |
+| `web/frontend/multiace-pro.svg` and its PNG sizes, in place of `icon.svg` |
 | `web/frontend/img/` (pictures of the page) |
 | `web/frontend/stage.js` |
 | `web/frontend/tags.css` |
@@ -68,6 +78,7 @@ The installer, the tests, the build script and the guides in the repository were
 | ACE2-Open patch data and method by Simon-CR | `web/backend/ace2_open_60_patch.json`, `web/backend/ace2_ota.py` | MIT, text below |
 | Flasher of ace2k 0.17.1 by tobecwb, unchanged | `web/backend/vendor/ace2k_flash.pyz` | GPL-3.0, [source](https://github.com/tobecwb/ace2k/tree/v0.17.1/firmware/tools/ace2k_flash) |
 | SpoolmanDB, filament data of 2026-12-24, shortened to the fields that the page shows | `web/backend/filament_library.txt.gz` | MIT, text below |
+| HelixScreen by 356C LLC and contributors, **changed by us in December 2026**: the pages Home and Filament, and Snapmaker's own program for all other pages | `screen/screen.tar.gz` in the release | GPL-3.0-or-later. Source of our changes, the exact version they belong to and the build script: folder [`screen`](screen/README.md) of the repository. Licences of its libraries, fonts and icons: [`screen/LICENSES.md`](screen/LICENSES.md) |
 | TigerTag lists of materials, brands and finishes | `tag_formats/data/` | [CC0-1.0](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), public domain |
 | Vue 3.4.21 | `web/frontend/vendor/vue.global.prod.js` | MIT, text below |
 | Archivo typeface | `web/frontend/fonts/` | SIL Open Font License 1.1, text below |

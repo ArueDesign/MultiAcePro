@@ -1,0 +1,29 @@
+{
+  "name": "MultiAce Pro",
+  "dark": {
+    "screen_bg": "#141516",
+    "overlay_bg": "#1B1C1E",
+    "card_bg": "#242628",
+    "elevated_bg": "#33363A",
+    "border": "#393B3E",
+    "text": "#F1F1EE",
+    "text_muted": "#CFCFCB",
+    "text_subtle": "#A9AAA6",
+    "primary": "#FFB326",
+    "secondary": "#A9AAA6",
+    "tertiary": "#C98A4B",
+    "info": "#FFB326",
+    "success": "#7CCF8E",
+    "warning": "#FFBD7D",
+    "danger": "#E0604F",
+    "focus": "#FFB326"
+  },
+  "border_radius_size": 4,
+  "border_width": 0,
+  "border_opacity": 0,
+  "shadow_intensity": 0,
+  "shadow_opa": 0,
+  "shadow_offset_y": 2,
+  "button_style": "solid",
+  "progress_style": "sweep"
+}

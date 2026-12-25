@@ -4,6 +4,11 @@
 # The names are the ones install.sh and multiace_update.sh look for. File
 # order, times, owners and modes are fixed, so the same source gives the same
 # archive again (with the same Python and zlib version).
+#
+# The touchscreen program is compiled (see screen/README.md) and is not in the
+# repository. Its file comes from MULTIACE_SCREEN_PACKAGE, or from
+# dist/screen-<version>.tar.gz, and must have the checksum that is written in
+# multiace/screen/PACKAGE. MULTIACE_SCREEN_PACKAGE=none builds without it.
 set -eu
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -44,6 +49,23 @@ for base, dirs, names in os.walk(src):
         if n.lower().endswith((".bin", ".swu")):
             sys.exit("firmware file in the source tree: " + path)
         files["multiace/" + os.path.relpath(path, src).replace(os.sep, "/")] = read(path)
+# The compiled touchscreen program, only the exact file that PACKAGE names.
+pack = os.path.join(src, "screen", "PACKAGE")
+where = os.environ.get("MULTIACE_SCREEN_PACKAGE", "")
+if where == "none" or not os.path.isfile(pack):
+    for n in [n for n in files if n.startswith("multiace/screen/")]:
+        del files[n]
+    print("NOTE: built without the touchscreen program")
+else:
+    want = dict(l.split(None, 1) for l in read(pack).decode().splitlines() if l.strip())
+    where = where or os.path.join(root, "dist", "screen-%s.tar.gz" % want["version"].strip())
+    if not os.path.isfile(where):
+        sys.exit("the touchscreen program is missing: %s\nGet it with:\n  gh release download screen-v%s -p 'screen-*.tar.gz' -D dist"
+                 % (where, want["version"].strip()))
+    data = read(where)
+    if hashlib.sha256(data).hexdigest() != want["sha256"].strip():
+        sys.exit("the touchscreen program does not have the checksum in multiace/screen/PACKAGE: " + where)
+    files["multiace/screen/screen.tar.gz"] = data
 # Licence notices of the parts travel with the program.
 for n in ("NOTICE.md", "CREDITS.md"):
     if os.path.isfile(os.path.join(root, n)):

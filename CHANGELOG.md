@@ -2,6 +2,29 @@
 
 MultiAce Pro has its own version numbers since 2.10.0. Each entry names the version of multiACE that it is based on. For the history of multiACE, see its [releases](https://github.com/decay71/multiACE/releases).
 
+## 2.12.0
+
+Based on multiACE 2.01.1 by decay71.
+
+- **Our own pages on the printer's touchscreen.** Home and Filament show the printer with the ACE units and their spools. All other pages stay Snapmaker's own. The installer asks whether you want them, and `--no-screen` goes back to Snapmaker's screen.
+- One package: the program, the page and the touchscreen pages are in one release file and one install line.
+- **The page has its own address: `http://PRINTER-IP/multiacepro/`.** The old one, `/multiace/`, leads there. Slicers and other programs that use `/multiace/api` go on working.
+- New options of the installer: `--screen` and `--no-screen`.
+- New icon in the browser tab and on the home screen of a phone.
+- The guides named the wrong U1 firmware as the one we tested. It is 2.0.0-paxx12-24, not 2.1.2-paxx12-25.
+
+## 2.11.0
+
+This version was not published on its own.
+
+Based on multiACE 2.01.1 by decay71.
+
+- **Tangle detection for the ACE 2 and ACE 2 Pro.** When a spool is stuck, the unit goes on pulling and reports no error, so the print went on without filament. MultiAce Pro now reads how long the unit has pulled without filament coming, together with the filament that the toolhead should have used, and pauses the print. The message names the slot. Free the spool, then press **Resume**.
+- The same check pauses when the toolhead prints but takes no filament, for example with a clogged nozzle. This part needs about 150 to 300 mm of filament without a tool change, so it helps less in multi-colour prints.
+- On by default. Switch it off on the Settings page, then you only get a message. `tangle_time` in `ace.cfg` sets how long the unit may pull (6 seconds).
+- Not covered: tool visits that use less than about 15 mm of filament, and the last filament in the tube after a spool has ended. The runout sensor takes care of the second.
+- Tested with the original program code of ACE2-Open 1.1.60O in a simulator. Not yet tested with a real stuck spool.
+
 ## 2.10.0
 
 First release of MultiAce Pro, based on multiACE 2.01.1 by decay71.

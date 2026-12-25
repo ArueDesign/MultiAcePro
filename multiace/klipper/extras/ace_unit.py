@@ -29,7 +29,7 @@ STATIC_FIELDS = (
     'presence_sensor', 'empty_token', 'has_slot_status_truth',
     'busy_wait_floor', 'fa_monitor', 'needs_fa_prestop',
     'has_rollback_assist', 'no_freewheel', 'self_stops_on_resistance',
-    'has_decoder', 'v1_fa_health_log', 'tag_identity_in_status',
+    'has_decoder', 'has_assist_timer', 'v1_fa_health_log', 'tag_identity_in_status',
     'fw_tag_pair_dedupe', 'has_humidity', 'has_dryer', 'has_exhaust_valve',
     'has_feed_check', 'flash_engine', 'v2_command_set', 'lanes_concurrent',
     'speed_unit', 'busy_reply', 'has_stable_id', 'freewheel_print_mode',

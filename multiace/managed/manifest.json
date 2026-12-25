@@ -30,6 +30,7 @@
     "klipper/extras/ace_tag_formats.py",
     "klipper/extras/ace_gen1_tunnel.py",
     "klipper/extras/ace_resistance.py",
+    "klipper/extras/ace_tangle.py",
     "klipper/extras/ace_display.py",
     "klipper/extras/ace_spool.py",
     "klipper/extras/ace_settings.py",

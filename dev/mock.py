@@ -453,7 +453,7 @@ class Scene:
         return {
             "ace_status": "ready", "ace_temp": 27, "printer_state": self.printer, "active_device": 0,
             "active_head": None if self.q.get("head") == "none" else int(self.q.get("head") or 0), "device_count": self.n,
-            "mode": mode, "pickup_cleaning": False, "confirm_commands": False, "airprint_detection": True, "quad_replenish": False,
+            "mode": mode, "pickup_cleaning": False, "confirm_commands": False, "airprint_detection": True, "tangle_detection": True, "tangle_state": self.q.get("tangle") or "ready", "quad_replenish": False,
             "purge_matrix": True, "purge_scale": 100, "purge_custom": False, "purge_floor": 0, "purge_cap": 0,
             "preflight_max_copies": 1, "preflight_copies_strict": False, "tool_map": {}, "pa_sync": True, "remember_filament": False,
             "cut_heads": [], "eject_lock": [], "rc522": False, "devices": devices, "units_restart_needed": False,
@@ -694,7 +694,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlsplit(self.path)
-        path = u.path[9:] or "/" if u.path.startswith("/multiace") else u.path
+        path = re.sub(r"^/multiace(pro)?(?=/|$)", "", u.path) or "/"
         if path == "/ws":
             return self.websocket()
         if path.startswith("/api/"):
@@ -734,7 +734,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         path = urlsplit(self.path).path
-        path = path[9:] if path.startswith("/multiace") else path
+        path = re.sub(r"^/multiace(pro)?(?=/|$)", "", path) or "/"
         self.send(*api(scene(self.key()), path, self.command, body if isinstance(body, dict) else {}))
 
     do_PUT = do_DELETE = do_POST

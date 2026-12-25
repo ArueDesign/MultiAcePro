@@ -81,7 +81,7 @@ If you have just updated the firmware of the printer, the files of the old and t
 
 ## The page does not open
 
-- Use the address with the part at the end: `http://192.168.1.50/multiace/`, with `http` and not `https`.
+- Use the address with the part at the end: `http://192.168.1.50/multiacepro/`, with `http` and not `https`.
 - After a restart, wait two to three minutes.
 - The page needs some Python packages, which the printer downloads during the first installation. If it had no internet access then, connect it and run the install line again.
 - The page looks old or broken after an update: reload it without the cache, with Ctrl+F5 on Windows and Linux or Command+Shift+R on a Mac.
@@ -140,6 +140,8 @@ After fixing the cause, press **Load** again. You do not have to unload first.
 Read the message, fix the cause and press **Resume**. The failed step is repeated.
 
 If the message says that the print was sent straight from the slicer, the file does not say which slot to use. Upload it with the **G-code** button on the Dashboard, or use the printer profile. See [Print from the slicer](INSTALL.md#10-print-from-the-slicer).
+
+If the message says that the spool is stuck, the ACE pulled and no filament came. Free the spool, pull a little filament by hand to check that it moves, and press **Resume**. If the extruder has ground a flat spot into the filament, unload and load it again before you resume. If it pauses although the spool turns freely, set `tangle_time: 12` under `[ace]` in `ace.cfg` and restart Klipper (a stuck spool is then found later), or switch off **Tangle detection** on the Settings page.
 
 For homing error `0003-0528`, add `trsync_timeout: 0.250` under `[ace]` in `ace.cfg` and restart Klipper.
 

@@ -215,6 +215,7 @@ class AceProtocolV2(AceProtocol):
         'move_reports': False,
         'self_stops_on_resistance': True,
         'has_decoder': True,
+        'has_assist_timer': True,
         'v1_fa_health_log': False,
         'tag_identity_in_status': False,
         'fw_tag_pair_dedupe': False,

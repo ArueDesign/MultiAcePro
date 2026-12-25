@@ -1,0 +1,18 @@
+# The public sources this was made from. helixscreen: https://github.com/prestonbrown/helixscreen
+# lib/...: its submodules, addresses in its .gitmodules
+helixscreen 4268bdc8a017c1d8ce304f9e17bca3ee3fdac9dc
+lib/cpp-terminal 48ae2f284084850901c45b6c10a9d68949c1b272
+lib/glm a583c59e1616a628b18195869767ea4d6faca5f4
+lib/helix-xml 38542c65353a1e02357cbb0c1baf1433a4676bf8
+lib/libhv 7ed167ce83faab614f6cdc0b37280714ce329490
+lib/libjpeg-turbo c85e6b905bf237038faa936dab160ebfc5da0344
+lib/libnl bdf83151326e365f137fe0e36dc9b1b7aeb1cf33
+lib/libyuv b9906befd6abc3fe3596f6c3a33630f9c3b22af2
+lib/linenoise 452e3793858a15cc006bb3aa3ea06378eb98c5b5
+lib/lua 312b9efaa1061c2c4cad08554dbc1351c3270eef
+lib/lv_i18n f6ac92ee2c31b57032fc6addc9aa15de2fee4568
+lib/lv_markdown 77ec2c0c91614a50575a44c39d8db52c057ae681
+lib/lvgl a57f5f6880774798fed780267f0c7f7ed28e4973
+lib/sdl2 5d249570393f7a37e037abf22cd6012a4cc56a71
+lib/spdlog 14ab43ec0b9df6cf793c75785ec5f70b65f2f965
+lib/wpa_supplicant b5e326d24298ac52fba3c4e5ba5ae79780c78dc9

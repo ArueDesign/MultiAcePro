@@ -48,7 +48,7 @@ multiace/web/
     app.js
     style.css
     manifest.webmanifest
-    icon.svg
+    multiace-pro.svg
   deploy/
     S98multiace-web                init-Skript (busybox)
     multiace-web.nginx.conf        nginx-Location-Block

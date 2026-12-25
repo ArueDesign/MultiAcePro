@@ -22,11 +22,12 @@ jobs:
         run: |
           dash -n install.sh
           dash -n multiace/tools/multiace_update.sh
+          dash -n multiace/screen/screen.sh
           for f in multiace/install_multiace.sh multiace/uninstall_multiace.sh \
                    multiace/config/extended/multiace/ace_mode_switch.sh; do bash -n "$f"; done
       - name: shellcheck
         run: |
-          shellcheck -S warning install.sh scripts/build-release.sh tests/install/run.sh
+          shellcheck -S warning install.sh multiace/screen/screen.sh scripts/build-release.sh tests/install/run.sh tests/install/nginx-page.sh
           shellcheck -S error multiace/tools/multiace_update.sh
       - name: Managed package and updater
         run: |
@@ -47,10 +48,11 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install -r multiace/web/backend/requirements.txt
       - run: python -m compileall -q multiace
+      - run: python scripts/bump-assets.py --check
       - name: Tests
         run: |
           bad=0
-          for t in multiace/managed/tests/test_*.py tests/acefw/test_*.py tests/reader/test_*.py tests/backend/test_*.py tests/docs/test_*.py; do
+          for t in multiace/managed/tests/test_*.py tests/acefw/test_*.py tests/reader/test_*.py tests/backend/test_*.py tests/tangle/test_*.py tests/docs/test_*.py; do
             echo "::group::$t"
             python "$t" || { bad=1; echo "::error file=$t::failed"; }
             echo "::endgroup::"
@@ -60,7 +62,7 @@ jobs:
   installer:
     name: Installer
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -69,3 +71,8 @@ jobs:
         run: tests/install/run.sh
       - name: With the tools of Debian
         run: MULTIACE_TEST_BUSYBOX=off tests/install/run.sh
+      - name: The addresses of the page, with a real nginx
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y nginx curl >/dev/null
+          sudo systemctl stop nginx || true
+          sudo sh -c "sed 's#/src/#$PWD/#g' tests/install/nginx-page.sh > /tmp/nginx-page.sh && sh /tmp/nginx-page.sh"

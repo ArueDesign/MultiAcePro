@@ -4,11 +4,11 @@ This page is about the firmware of the **printer**. The firmware of the ACE unit
 
 ## Which version works
 
-| Firmware on the printer | MultiAce Pro 2.10.0 |
+| Firmware on the printer | MultiAce Pro |
 |---|---|
 | Stock older than 1.4 | No. Update the printer first. |
-| Stock 1.4 to 2.1 (including 2.1.2) | Yes, according to multiACE; not tested by us |
-| paxx12 Extended Firmware 2.1.2-paxx12-25 | Yes, this is the one we tested on a real printer |
+| paxx12 Extended Firmware 2.0.0-paxx12-24 | Yes, this is the one we tested on a real printer |
+| Stock 1.4 to 2.1 (including 2.1.2), and Extended Firmware based on it | Yes, according to multiACE; not tested by us |
 | Stock 2.2.0 | Yes, according to the pre-release multiACE 2.01.1; not tested by us |
 | Any later version | No, until a new release says so |
 
@@ -18,7 +18,7 @@ The version is on the printer's screen under **Settings**, **About**, **Firmware
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --check
 ```
 
-**About 2.2.0.** MultiAce Pro replaces some Klipper files of the printer, so every new U1 firmware needs its own adaptation. For 2.2.0 this was done by decay71 in multiACE 2.01, which is still marked as a pre-release. MultiAce Pro 2.10.0 contains that work. We have not run it on a printer with 2.2.0 ourselves. If you do, please [tell us how it went](https://github.com/ArueDesign/MultiAcePro/issues).
+**About 2.2.0.** MultiAce Pro replaces some Klipper files of the printer, so every new U1 firmware needs its own adaptation. For 2.2.0 this was done by decay71 in multiACE 2.01, which is still marked as a pre-release. MultiAce Pro contains that work. We have not run it on a printer with 2.2.0 ourselves. If you do, please [tell us how it went](https://github.com/ArueDesign/MultiAcePro/issues).
 
 **Later versions.** The installer refuses firmware 2.3 and later and changes nothing, because the replaced files could stop the printer from starting. The option `--yes` does not change that. Do not accept such an update on the printer's screen until a release of MultiAce Pro supports it.
 
@@ -36,6 +36,20 @@ Use a normal release such as [2.1.2-paxx12-25](https://github.com/paxx12-snapmak
 
 Some development builds of the Extended Firmware and some firmware images of the multiACE project already contain multiACE and manage it themselves. The installer of MultiAce Pro stops on them. See [multiACE belongs to the firmware](TROUBLESHOOTING.md#multiace-belongs-to-the-paxx-extended-firmware).
 
+## Our touchscreen pages
+
+The touchscreen pages are an extra. MultiAce Pro works without them.
+
+They need the Extended Firmware, because only it can start another program on the screen. They also open pages of Snapmaker's own program by touching the places where a finger would touch, so every version of that program has to be tried first. The installer checks this and leaves the screen alone when the version is unknown. `--check` shows what is installed.
+
+| Extended Firmware | Tested |
+|---|---|
+| 2.0.0-paxx12-24 | an earlier build on our printer, this build on a computer with a simulated screen |
+| 2.1.2-paxx12-25 | on a computer with a simulated screen, not yet on a printer |
+| others | not tested, the installer leaves the screen alone |
+
+After an update of the printer's firmware, run the install line again. If the new firmware brings a version of Snapmaker's program that our pages do not know, Snapmaker's own screen runs until a release fits.
+
 ## Before you update the printer's firmware
 
 A firmware update replaces or removes the program files of MultiAce Pro. After it, Klipper may report an error until MultiAce Pro is installed again or removed completely. There are two ways.
@@ -48,7 +62,7 @@ A firmware update replaces or removes the program files of MultiAce Pro. After i
 4. Update the firmware as shown below.
 5. Switch Root Access on again if needed and run the install line.
 
-**Way 2: update, then run the install line again.** Settings in `printer_data` stay on the printer during a firmware update, and the installer carries them over. We did this once on a real printer, with 2.1.2-paxx12-25 and an earlier version of our installer. On stock firmware we did not test it. If Klipper does not start after this way, use the uninstall option and install again.
+**Way 2: update, then run the install line again.** Settings in `printer_data` stay on the printer during a firmware update, and the installer carries them over. We have not tested this way on a real printer yet. If Klipper does not start after this way, use the uninstall option and install again.
 
 In both cases:
 

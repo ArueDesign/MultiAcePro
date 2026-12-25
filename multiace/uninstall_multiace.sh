@@ -158,6 +158,7 @@ rm -f "$EXTRAS_DIR/ace_tag_formats.py"
 rm -rf "$EXTRAS_DIR/ace_tag_formats_data"
 rm -f "$EXTRAS_DIR/ace_gen1_tunnel.py"
 rm -f "$EXTRAS_DIR/ace_resistance.py"
+rm -f "$EXTRAS_DIR/ace_tangle.py"
 rm -f "$EXTRAS_DIR/ace_display.py"
 rm -f "$EXTRAS_DIR/ace_spool.py"
 rm -f "$EXTRAS_DIR/ace_swap.py"
@@ -232,19 +233,22 @@ if [ -f "$WEB_NGINX" ]; then
         nginx -s reload 2>/dev/null || true
     fi
 fi
-# 1.4 layout: the installer injects the location /multiace/ block directly
+# 1.4 layout: the installer injects the page directly
 # into sites-available/fluidd (no fluidd.d dir). Strip it back out.
 FLUIDD_SITE="/etc/nginx/sites-available/fluidd"
-if [ -f "$FLUIDD_SITE" ] && grep -q 'location /multiace/' "$FLUIDD_SITE"; then
+if [ -f "$FLUIDD_SITE" ] && grep -qE 'location /multiace(pro)?/' "$FLUIDD_SITE"; then
     cp "$FLUIDD_SITE" "${FLUIDD_SITE}.bak.multiace-uninstall" 2>/dev/null || true
     python3 - "$FLUIDD_SITE" <<'PYEOF'
 import re, sys
 p = sys.argv[1]
 s = open(p).read()
-# Remove the whole 'location /multiace/ { ... }' block (brace-balanced),
+def find(s):
+    m = re.search(r'location /multiace(pro)?/', s)
+    return m.start() if m else -1
+# Remove the whole 'location /multiacepro/ { ... }' blocks (brace-balanced),
 # plus trailing blank line.
 out, i, n = [], 0, len(s)
-key = s.find('location /multiace/')
+key = find(s)
 while key != -1:
     brace = s.find('{', key)
     depth, j = 0, brace
@@ -263,11 +267,11 @@ while key != -1:
     if j < n and s[j] == '\n': j += 1
     s = s[:start] + s[j:]
     n = len(s)
-    key = s.find('location /multiace/')
+    key = find(s)
 open(p, 'w').write(s)
-print('removed /multiace/ block')
+print('removed the page')
 PYEOF
-    log "  Removed /multiace/ block from $FLUIDD_SITE"
+    log "  Removed the page from $FLUIDD_SITE"
     if command -v nginx >/dev/null 2>&1; then
         nginx -t >/dev/null 2>&1 && nginx -s reload 2>/dev/null || true
     fi

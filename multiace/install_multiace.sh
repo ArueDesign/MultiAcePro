@@ -143,6 +143,7 @@ for f in \
     "tag_formats/json-generic.json" \
     "klipper/extras/ace_gen1_tunnel.py" \
     "klipper/extras/ace_resistance.py" \
+    "klipper/extras/ace_tangle.py" \
     "klipper/extras/ace_display.py" \
     "klipper/extras/ace_spool.py" \
     "klipper/extras/ace_settings.py" \
@@ -253,6 +254,8 @@ find "$TAG_DATA" -type f -exec chmod 644 {} \;
 cp "$INSTALL_DIR/klipper/extras/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_gen1_tunnel.py"
 # Resistance watch / air-print detection - mixin of MultiAce, imported by ace.py
 cp "$INSTALL_DIR/klipper/extras/ace_resistance.py" "$EXTRAS_DIR/ace_resistance.py"
+# Tangle watch (filament wheel against extruder) - mixin of MultiAce, imported by ace.py
+cp "$INSTALL_DIR/klipper/extras/ace_tangle.py" "$EXTRAS_DIR/ace_tangle.py"
 # Touchscreen filament identity - mixin of MultiAce, imported by ace.py
 cp "$INSTALL_DIR/klipper/extras/ace_display.py" "$EXTRAS_DIR/ace_display.py"
 # Spool table / tag binding / booking - mixin of MultiAce, imported by ace.py
@@ -270,7 +273,7 @@ cp "$INSTALL_DIR/klipper/extras/ace_drivers.py" "$EXTRAS_DIR/ace_drivers.py"
 cp "$INSTALL_DIR/klipper/extras/ace.py" "$EXTRAS_DIR/ace.py.new" \
     && mv -f "$EXTRAS_DIR/ace.py.new" "$EXTRAS_DIR/ace.py" \
     || { rm -f "$EXTRAS_DIR/ace.py.new"; log "ERROR: ace.py could not be copied"; exit 1; }
-chmod 644 "$EXTRAS_DIR/ace.py" "$EXTRAS_DIR/ace_macro_layout.py" "$EXTRAS_DIR/ace_protocol.py" "$EXTRAS_DIR/ace_protocol_v1.py" "$EXTRAS_DIR/ace_protocol_v2.py" "$EXTRAS_DIR/ace_protocol_cfs.py" "$EXTRAS_DIR/ace_protocol_ace2k.py" "$EXTRAS_DIR/filament_feed_ace.py" "$EXTRAS_DIR/filament_switch_sensor_ace.py" "$EXTRAS_DIR/ace_bg_swap.py" "$EXTRAS_DIR/ace_tipform.py" "$EXTRAS_DIR/ace_rc522.py" "$EXTRAS_DIR/ace_tag_formats.py" "$EXTRAS_DIR/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_resistance.py" "$EXTRAS_DIR/ace_display.py" "$EXTRAS_DIR/ace_spool.py" "$EXTRAS_DIR/ace_swap.py" "$EXTRAS_DIR/ace_settings.py" "$EXTRAS_DIR/ace_unit.py" "$EXTRAS_DIR/ace_drivers.py" "$EXTRAS_DIR/ace_bus_v2.py"
+chmod 644 "$EXTRAS_DIR/ace.py" "$EXTRAS_DIR/ace_macro_layout.py" "$EXTRAS_DIR/ace_protocol.py" "$EXTRAS_DIR/ace_protocol_v1.py" "$EXTRAS_DIR/ace_protocol_v2.py" "$EXTRAS_DIR/ace_protocol_cfs.py" "$EXTRAS_DIR/ace_protocol_ace2k.py" "$EXTRAS_DIR/filament_feed_ace.py" "$EXTRAS_DIR/filament_switch_sensor_ace.py" "$EXTRAS_DIR/ace_bg_swap.py" "$EXTRAS_DIR/ace_tipform.py" "$EXTRAS_DIR/ace_rc522.py" "$EXTRAS_DIR/ace_tag_formats.py" "$EXTRAS_DIR/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_resistance.py" "$EXTRAS_DIR/ace_tangle.py" "$EXTRAS_DIR/ace_display.py" "$EXTRAS_DIR/ace_spool.py" "$EXTRAS_DIR/ace_swap.py" "$EXTRAS_DIR/ace_settings.py" "$EXTRAS_DIR/ace_unit.py" "$EXTRAS_DIR/ace_drivers.py" "$EXTRAS_DIR/ace_bus_v2.py"
 log "  Klipper extras installed"
 cp "$INSTALL_DIR/klipper/kinematics/extruder_ace.py" "$KINEMATICS_DIR/extruder_ace.py"
 chmod 644 "$KINEMATICS_DIR/extruder_ace.py"
@@ -670,10 +673,10 @@ if [ "$INSTALL_WEB" = "1" ]; then
             fi
         elif [ -f /etc/nginx/sites-available/fluidd ]; then
             # Firmware 1.4 layout: no fluidd.d include dir; inject the
-            # /multiace/ location straight into the fluidd server block.
+            # locations of the page straight into the fluidd server block.
             FLUIDD_SITE="/etc/nginx/sites-available/fluidd"
-            if grep -q 'location /multiace/' "$FLUIDD_SITE"; then
-                log "  nginx: /multiace/ already present in $FLUIDD_SITE"
+            if grep -q 'location /multiacepro/' "$FLUIDD_SITE" && grep -q 'location /multiace/' "$FLUIDD_SITE"; then
+                log "  nginx: the page is already present in $FLUIDD_SITE"
             else
                 if grep -rqs 'auth_check' /etc/nginx/ 2>/dev/null; then
                     AUTHLINE='        auth_request /auth_check;'
@@ -686,7 +689,7 @@ import sys
 p, authline = sys.argv[1], sys.argv[2]
 s = open(p).read()
 auth = (authline + "\n") if authline else ""
-block = ("    location /multiace/ {\n" + auth +
+def block(path): return ("    location " + path + " {\n" + auth +
          "        proxy_pass http://127.0.0.1:7126/;\n"
          "        proxy_http_version 1.1;\n"
          "        proxy_set_header Host $host;\n"
@@ -699,13 +702,15 @@ block = ("    location /multiace/ {\n" + auth +
          "        proxy_read_timeout 3600s;\n"
          "        proxy_send_timeout 3600s;\n"
          "    }\n\n")
-if '/multiace/' not in s and '    location / {' in s:
-    open(p, 'w').write(s.replace('    location / {', block + '    location / {', 1))
+# /multiace/ is the address of multiACE: slicers use /multiace/api, so it stays.
+new = "".join(block(x) for x in ("/multiacepro/", "/multiace/") if "location " + x + " {" not in s)
+if new and '    location / {' in s:
+    open(p, 'w').write(s.replace('    location / {', new + '    location / {', 1))
     print('inserted')
 else:
     print('skipped')
 PYEOF
-                log "  nginx: injected /multiace/ block into $FLUIDD_SITE"
+                log "  nginx: injected the page into $FLUIDD_SITE"
             fi
             if nginx -t >>"$LOGFILE" 2>&1; then
                 nginx -s reload >>"$LOGFILE" 2>&1 && log "  nginx reloaded"
@@ -775,7 +780,7 @@ PYEOF
         # bind failure while the old backend kept serving stale code.
         if "$INITD_SCRIPT" status >>"$LOGFILE" 2>&1; then
             log "  multiACE Web running"
-            log "  -> http://<printer-ip>/multiace/"
+            log "  -> http://<printer-ip>/multiacepro/"
         else
             log "  WARN: multiACE Web NOT healthy - check $LOGFILE and $WEB_DEST/backend/"
         fi

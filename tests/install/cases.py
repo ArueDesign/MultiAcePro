@@ -19,6 +19,9 @@ EVENTS = "/tmp/events"
 RESTARTED = "/tmp/klipper-restarted"
 VERSION = open(SRC + "/multiace/VERSION").read().strip() if os.path.isdir(SRC) else "0"
 TAG = "v" + VERSION
+_N = [int(n) for n in re.findall(r"\d+", VERSION)[:3]] + [0, 0]
+NEXT = "%d.%d" % (_N[0], _N[1] + 1)         # newer than this source
+NEWER = "%s.%d.5" % (_N[0], _N[1] + 1)
 PRO, ORIGINAL = "ArueDesign/MultiAcePro", "decay71/multiACE"
 
 CASES = {}
@@ -230,7 +233,10 @@ def archive(version=VERSION, original=False, change=None):
     write(ace, text)
     write(out + "/multiace/VERSION", version + "\n")
     if change: change(out + "/multiace")
-    subprocess.run(["sh", out + "/scripts/build-release.sh", "/tmp/dist"], check=True, capture_output=True)
+    # Without the touchscreen program, unless the case puts its own there.
+    pack = out + "/dist/screen.tar.gz"
+    subprocess.run(["sh", out + "/scripts/build-release.sh", "/tmp/dist"], check=True, capture_output=True,
+                   env=dict(os.environ, MULTIACE_SCREEN_PACKAGE=pack if os.path.exists(pack) else "none"))
     with open("/tmp/dist/multiace-v%s.tar.gz" % version, "rb") as f: data = f.read()
     return "v" + version, data, read("/tmp/dist/multiace-v%s.tar.gz.sha256" % version)
 
@@ -260,6 +266,7 @@ def settings_kept():
 def formats_installed():
     """The tag format decoder with exactly the supplied files, readable for
     Klipper, and loadable from where they were put."""
+    LAVA_UID = __import__("pwd").getpwnam("lava").pw_uid
     def tree(top):
         return {os.path.relpath(os.path.join(b, n), top): open(os.path.join(b, n), "rb").read()
                 for b, _, names in os.walk(top) for n in names}
@@ -268,8 +275,8 @@ def formats_installed():
     for base, _, names in os.walk(data):
         for p, mode in [(base, 0o755)] + [(os.path.join(base, n), 0o644) for n in names]:
             st = os.stat(p)
-            check(st.st_mode & 0o777 == mode and st.st_uid == 1234, "owner and mode of " + p, "%o %d" % (st.st_mode, st.st_uid))
-    check(os.stat(EXT + "/multiace/tag_formats").st_uid == 1234, "the folder for own formats belongs to lava")
+            check(st.st_mode & 0o777 == mode and st.st_uid == LAVA_UID, "owner and mode of " + p, "%o %d" % (st.st_mode, st.st_uid))
+    check(os.stat(EXT + "/multiace/tag_formats").st_uid == LAVA_UID, "the folder for own formats belongs to lava")
     r = subprocess.run(["python3", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ace_tag_formats as t; "
                         "r = t.load([(t.supplied_dir(), 'builtin'), (sys.argv[2], 'user')]); print(r.status(), r.errors)",
                         EXTRAS, EXT + "/multiace/tag_formats"], capture_output=True, text=True, cwd="/", user="lava")
@@ -415,7 +422,7 @@ def fresh():
     check("pid_kp = 21.5" in cfg, "saved values are kept")
     check(read(EXTRAS + "/filament_feed.py") == read(EXTRAS + "/filament_feed_ace.py"), "ACE files are active")
     check(events() == ["klipper-restart"] and wait_reboot(), "Klipper, then the printer is restarted", str(events()))
-    for w in ("http://192.168.1.50/multiace/", "ACE firmware", "https://aruedesign.ca/donate/?for=multiace-pro",
+    for w in ("http://192.168.1.50/multiacepro/", "ACE firmware", "https://aruedesign.ca/donate/?for=multiace-pro",
               "https://ko-fi.com/K3K610R4F9", "Wi-Fi password", "unload all toolheads", "The page answers"):
         check(w in out, "the output says: " + w, out)
     b = os.listdir(BACKUPS)
@@ -599,7 +606,7 @@ def truncated():
 def versions():
     """Never silently back to an older version."""
     printer()
-    installed("2.10.5")
+    installed(NEWER)
     World.releases[PRO] = [archive(), archive("2.00")]
     out = refused(4, "OLDER")
     check("sh -s -- --yes" in out, "it says how to agree without a terminal", out)
@@ -617,10 +624,10 @@ def versions():
 @case
 def from_original_newer():
     printer()
-    installed("2.11-pre", original=True)
+    installed(NEXT + "-pre", original=True)
     World.releases[PRO] = [archive()]
     out = refused(4, "newer than the multiACE this release is based on")
-    check("multiACE 2.11-pre by decay71" in out, "the original is recognised", out)
+    check("multiACE %s-pre by decay71" % NEXT in out, "the original is recognised", out)
     rc, out = install("--yes")
     check(rc == 0 and version_installed() == VERSION, "switches with --yes", out)
     settings_kept()
@@ -1086,6 +1093,211 @@ def firmware_tool_status():
                            capture_output=True, text=True, env=env(**extra))
         check(r.returncode == want and "Add --yes" in r.stderr, "status %d (is %d)" % (want, r.returncode), r.stderr)
 
+# ---- touchscreen ----
+
+# Stands in for multiace/screen/screen.sh. /tmp/screen-check and
+# /tmp/screen-fail hold a reason to refuse or to fail.
+SCREEN_SH = """#!/bin/sh
+S=/oem/apps/fake-screen
+case "$1" in
+  check) [ ! -f /tmp/screen-check ] || { cat /tmp/screen-check; exit 5; } ;;
+  status) if [ -f /tmp/screen-other ]; then echo other; elif [ -f $S ]; then echo "installed $(cat $S)$(cat /tmp/screen-off 2>/dev/null)"; else echo none; fi ;;
+  install) [ ! -f /tmp/screen-fail ] || { cat /tmp/screen-fail; exit 1; }
+     mkdir -p /oem/apps; tar -xzOf "$2" VERSION >$S; echo screen-install >>/tmp/events ;;
+  remove) if [ -f /tmp/screen-remove-fail ]; then rm -f $S; mkdir -p /oem/apps/before-mp; echo "No space for the earlier settings."; exit 1; fi
+     rm -rf $S /oem/apps/before-mp; echo screen-remove >>/tmp/events ;;
+esac
+"""
+
+def with_screen(version="1.0.0", pro=VERSION):
+    def change(tree):
+        shutil.rmtree(tree + "/screen", ignore_errors=True)
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w:gz") as t:
+            i = tarfile.TarInfo("VERSION"); i.size = len(version) + 1
+            t.addfile(i, io.BytesIO(version.encode() + b"\n"))
+        write(tree + "/screen/screen.sh", SCREEN_SH, 0o755)
+        write(tree + "/screen/PACKAGE", "version %s\nsha256 %s\n" % (version, hashlib.sha256(raw.getvalue()).hexdigest()))
+        os.makedirs(tree + "/../dist", exist_ok=True)
+        with open(tree + "/../dist/screen.tar.gz", "wb") as f: f.write(raw.getvalue())
+    return archive(pro, change=change)
+
+FAKE, KEPT = "/oem/apps/fake-screen", "/oem/apps/multiace-screen.sh"
+
+@case
+def screen_question():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install()
+    check(rc == 0 and "add --screen" in out and not os.path.exists(FAKE), "without a terminal it is only named", out)
+    rc, out = install(answer="n")
+    check(rc == 0 and "stays Snapmaker's own" in out and not os.path.exists(FAKE), "no means no", out)
+    check(events() == ["klipper-restart"] * 2, "no restart of the printer for it", str(events()))
+    rc, out = install(answer="y")
+    check(rc == 0 and read(FAKE).strip() == "1.0.0" and os.path.exists(KEPT), "yes installs it", out)
+    check(events()[-2:] == ["klipper-restart", "screen-install"] or wait_reboot(), "it comes after Klipper", str(events()))
+    check(wait_reboot(), "the printer restarts once", str(events()))
+
+@case
+def screen_update_and_remove():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--yes", "--no-reboot")
+    check(rc == 0 and os.path.exists(FAKE) and "Restart the printer" in out, "--yes includes it", out)
+    rc, out = install()
+    check(rc == 0 and "1.0.0 are installed" in out and events().count("screen-install") == 1, "the same version is not installed twice", out)
+    World.releases[PRO] = [with_screen("1.1.0")]
+    rc, out = install("--no-reboot")
+    check(rc == 0 and "update from 1.0.0 to 1.1.0" in out and read(FAKE).strip() == "1.1.0", "an update needs no question", out)
+    rc, out = install("--check")
+    check(rc == 0 and "pages, version 1.1.0" in out, "--check names it", out)
+    write("/tmp/screen-off", " (off)")
+    World.releases[PRO] = [with_screen("1.2.0")]
+    rc, out = install("--yes", "--no-reboot")
+    check(rc == 0 and "as you chose" in out and read(FAKE).strip() == "1.1.0", "a screen that was switched off stays off", out)
+    World.releases[PRO] = [with_screen("1.1.0")]
+    rc, out = install("--no-screen", "--no-reboot")
+    check(rc == 0 and not os.path.exists(FAKE) and not os.path.exists(KEPT), "--no-screen takes it off", out)
+    check(version_installed() == VERSION, "the rest stays", out)
+
+@case
+def screen_not_possible():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    write("/tmp/screen-check", "It needs the Extended Firmware.\n")
+    rc, out = install("--yes")
+    check(rc == 0 and "stays Snapmaker's own. It needs the Extended Firmware." in out, "the reason is given", out)
+    rc, out = install("--screen")
+    check(rc == 0 and "not installed: It needs the Extended Firmware." in out and not os.path.exists(FAKE), "also when it was asked for", out)
+    os.remove("/tmp/screen-check")
+    write("/tmp/screen-other", "")
+    rc, out = install("--screen")
+    check(rc == 0 and "another program" in out and not os.path.exists(FAKE), "another program is left alone", out)
+    os.remove("/tmp/screen-other")
+    write("/tmp/screen-fail", "The disk is full.\n")
+    rc, out = install("--screen")
+    check(rc == 0 and "stays as it was: The disk is full." in out and version_installed() == VERSION, "a failure changes nothing else", out)
+    check(not wait_reboot() and not os.path.exists(KEPT), "and restarts nothing", str(events()))
+    refused(1, "cannot be combined", "--screen", "--uninstall")
+
+@case
+def screen_uninstall():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    check(rc == 0 and os.path.exists(FAKE), "installed", out)
+    rc, out = install("--uninstall", "--yes")
+    check(rc == 0 and not os.path.exists(FAKE) and not os.path.exists(KEPT), "removed together", out)
+    check(events()[-1:] == ["reboot"] or wait_reboot(), "one restart", str(events()))
+
+@case
+def screen_original():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    World.releases[ORIGINAL] = [archive("2.01.1", original=True)]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    check(rc == 0 and os.path.exists(FAKE), "installed", out)
+    rc, out = install("--original", "--yes", "--no-reboot")
+    check(rc == 0 and not os.path.exists(FAKE) and version_installed() == "2.01.1", "the original comes with Snapmaker's screen", out)
+
+@case
+def screen_alone():
+    """--no-screen with our pages installed takes only them off, whatever else is wrong."""
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    check(rc == 0 and os.path.exists(FAKE), "installed", out)
+    before = events().count("klipper-restart")
+    World.firmware, World.klippy_after_restart, World.klippy, World.release_error = "2.3.0", "error", "error", 404
+    rc, out = install("--no-screen", "--no-reboot")
+    check(rc == 0 and not os.path.exists(FAKE) and not os.path.exists(KEPT), "new firmware, Klipper in error, no internet: off", out)
+    check(events().count("klipper-restart") == before and version_installed() == VERSION and "Nothing was changed" not in out, "multiACE is not touched", out)
+
+@case
+def screen_off_during_print():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    World.objects = {"print_stats": {"state": "printing"}}
+    rc, out = install("--no-screen")
+    check(rc == 3 and os.path.exists(FAKE), "not while it prints", out)
+
+@case
+def screen_original_klipper_error():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    World.releases[ORIGINAL] = [archive("2.01.1", original=True)]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    os.path.exists(RESTARTED) and os.unlink(RESTARTED)
+    World.klippy_after_restart = "error"
+    rc, out = install("--original", "--yes")
+    check(rc == 1 and "Klipper did not get ready" in out and not os.path.exists(FAKE), "our pages are off although Klipper failed", out)
+
+@case
+def screen_remove_twice():
+    """A removal that failed half way is finished by the next one."""
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    write("/tmp/screen-remove-fail", "")
+    rc, out = install("--no-screen", "--no-reboot")
+    check(rc == 1 and "No space for the earlier" in out and "--no-screen" in out and os.path.exists(KEPT), "it says so", out)
+    os.unlink("/tmp/screen-remove-fail")
+    rc, out = install("--no-screen", "--no-reboot")
+    check(rc == 0 and not os.path.exists("/oem/apps/before-mp") and not os.path.exists(KEPT), "the second one finishes it", out)
+
+@case
+def screen_after_firmware_update():
+    """The new firmware has a screen program that the pages do not know."""
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    write("/tmp/screen-check", "Nobody tried this version.\n")
+    rc, out = install("--yes", "--no-reboot")
+    check(rc == 0 and "do not fit this printer firmware: Nobody tried" in out and "1.0.0 are installed\n" not in out, "it is said", out)
+    # They have switched themselves off; a release that fits is installed.
+    write("/tmp/screen-off", " (off)")
+    cfg = EXT + "/extended2.cfg"
+    old = read(cfg) if os.path.exists(cfg) else ""
+    write(cfg, old + "\n[components]\ngui: helixscreen\n")
+    rc, out = install("--yes", "--no-reboot")
+    check(rc == 0 and "do not fit" in out and "as you chose" not in out, "not called the user's choice", out)
+    os.unlink("/tmp/screen-check")
+    World.releases[PRO] = [with_screen("1.1.0")]
+    rc, out = install("--yes", "--no-reboot")
+    check(rc == 0 and "update from 1.0.0 to 1.1.0" in out and read(FAKE).strip() == "1.1.0", "the next release that fits comes on", out)
+
+@case
+def screen_script_lost():
+    printer()
+    World.releases[PRO] = [with_screen()]
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    os.unlink(KEPT)
+    rc, out = install("--yes", "--no-reboot")
+    check(rc == 0 and os.path.exists(KEPT), "the copy is made again", out)
+    os.unlink(KEPT)
+    write("/oem/apps/helixscreen/latest/bin/stockshim.so", "x")
+    rc, out = install("--uninstall", "--yes", "--no-reboot")
+    check(rc == 0 and "pages are still installed" in out and "--no-screen" in out, "uninstall says that they stay", out)
+    rc, out = install("--no-screen", "--no-reboot")
+    check(rc == 0 and not os.path.exists(FAKE), "--no-screen gets the program from the release", out)
+    rc, out = install("--screen", "--yes", "--no-reboot")
+    check(rc == 0 and os.path.exists(FAKE), "installed again", out)
+    os.unlink(EXT + "/multiace/uninstall_multiace.sh")
+    rc, out = install("--uninstall", "--yes", "--no-reboot")
+    check(rc == 0 and not os.path.exists(FAKE), "--uninstall also takes off pages that are left alone", out)
+
 @case
 def restart_remembered():
     """A restart that was held back is done by the next run, once."""
@@ -1124,13 +1336,13 @@ def restart_remembered_after_print():
     rc, out = install()
     check(rc == 3 and "Klipper was not restarted" in out and events() == [], "held back", out)
     os.unlink("/tmp/print-now")
-    World.releases[PRO] = [archive("2.10.9"), archive()]
-    World.static = "v2.10.9"
+    World.releases[PRO] = [archive(NEWER), archive()]
+    World.static = "v" + NEWER
     r = subprocess.run(["bash", LAVA + "/multiace_update.sh", "apply"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                        env=env(MULTIACE_UPDATE_URL_BASE="http://127.0.0.1:8099/static", MULTIACE_WEB_PID="1"))
     check(r.returncode == 0 and "STATUS: klipper_restarted" in r.stdout and "STATUS: please_reboot_printer" in r.stdout,
           "the update button says that the restart is due", r.stdout + r.stderr)
-    World.releases[PRO] = [archive("2.10.9")]
+    World.releases[PRO] = [archive(NEWER)]
     time.sleep(2)
     rc, out = install()
     check(rc == 0 and wait_reboot(), "the next run restarts the printer", out)
@@ -1224,16 +1436,16 @@ def page_updater():
     def set_version(v):
         write(EXTRAS + "/ace.py", re.sub(r'^MULTIACE_VERSION = .*$', 'MULTIACE_VERSION = "%s"' % v, read(EXTRAS + "/ace.py"), flags=re.M))
     for cur, lat, want in (("2.00", TAG, "update_available"), (VERSION, TAG, "STATUS: up_to_date"),
-                           ("2.11-pre", TAG, "newer_than"), ("2.11", TAG, "newer_than"), ("2.01.1", TAG, "update_available"),
+                           (NEXT + "-pre", TAG, "newer_than"), (NEXT, TAG, "newer_than"), ("2.01.1", TAG, "update_available"),
                            (VERSION, "v2.00", "newer_than"), ("2.01-pre", "v2.01", "update_available"),
                            ("2.00.9", "v2.00.10", "update_available"), ("1.30b", TAG, "update_available")):
         set_version(cur); World.static = lat
         rc, out = run("check")
         check(rc == 0 and want in out, "%s with release %s: %s" % (cur, lat, want), out)
     World.static = TAG
-    set_version("2.11-pre")
+    set_version(NEXT + "-pre")
     rc, out = run("apply")
-    check(rc == 0 and "refusing_downgrade" in out and version_installed() == "2.11-pre", "no silent downgrade", out)
+    check(rc == 0 and "refusing_downgrade" in out and version_installed() == NEXT + "-pre", "no silent downgrade", out)
     set_version("2.00")
     before = snapshot()
     World.objects = {"print_stats": {"state": "printing"}}

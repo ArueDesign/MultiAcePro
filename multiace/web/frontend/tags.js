@@ -2,7 +2,7 @@
 // Loaded before app.js; app.js installs it. The page's own state and helpers are reached through `root`.
 (function () {
   "use strict";
-  const API = (location.pathname.startsWith("/multiace") ? "/multiace" : "") + "/api";
+  const API = (/^\/multiace(pro)?(?=\/|$)/.exec(location.pathname) || [""])[0] + "/api";
   const REPO = window.$ma.links.repo, GUIDE = REPO + "/blob/main/docs/ADD-A-TAG.md";
   const LATER = "multiace.tagsLater", MAX_FILE = 32 * 1024;
   let root = null;

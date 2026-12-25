@@ -37,8 +37,9 @@ from .ace_display import DisplayMixin
 from .ace_spool import (SpoolMixin, SPOOLLINK_RESOLVE_METHOD,
                         SPOOLLINK_STARTUP_CHECK_DELAY)
 from .ace_resistance import ResistanceMixin, RESISTANCE_STRIKE_CLEAR_READS
+from .ace_tangle import TangleMixin
 
-MULTIACE_VERSION = "2.10.0"
+MULTIACE_VERSION = "2.12.0"
 # Virtual slicer tools: T4..T31 (stock LOGICAL_EXTRUDER_NUM is 32). T0-T3
 # are the heads as loaded; tool n >= 4 = ACE (n-4)//4, slot (n-4)%4 (the
 # same numbering BMCU-Klipper uses on the U1).
@@ -106,7 +107,7 @@ CORE_FILES = (
     'ace_protocol_v1.py',
     'ace_protocol_v2.py',
     'ace_rc522.py', 'ace_resistance.py', 'ace_settings.py', 'ace_spool.py',
-    'ace_swap.py',
+    'ace_swap.py', 'ace_tangle.py',
     'ace_tipform.py', 'ace_unit.py',
 )
 # Reason the port protection files an [ace] ace2k_ports entry under: such
@@ -706,7 +707,7 @@ class _HeadSourceMap(dict):
 
 
 class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
-               ResistanceMixin):
+               ResistanceMixin, TangleMixin):
     # Canonical [ace] config file - the write-through target. Mirrors the
     # web backend's MULTIACE_CFG_PATH
     # default; a setup with [ace] elsewhere gets a loud refusal instead
@@ -2053,6 +2054,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 'ace__airprint_detection', None)
             if _sv_apd is not None:
                 self.resistance_pause = bool(_sv_apd)
+        self._tangle_init(config)
         # Quad Replenish: on a runout that STOCK cannot serve (no twin
         # HEAD with matching identity), reload the ran-out head from a
         # backup SLOT with the same DECLARED identity (override/declared
@@ -2564,6 +2566,10 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             self.cmd_ACE_SET_AIRPRINT_DETECTION,
             desc='[multiACE] Toggle Air-Print Detection (ENABLE=0|1), '
                  'live + persist')
+        self.gcode.register_command(
+            'ACE_SET_TANGLE_DETECTION',
+            self.cmd_ACE_SET_TANGLE_DETECTION,
+            desc=self.cmd_ACE_SET_TANGLE_DETECTION_help)
         self.gcode.register_command(
             'ACE_SET_QUAD_REPLENISH',
             self.cmd_ACE_SET_QUAD_REPLENISH,
@@ -4876,7 +4882,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 logging.info('[multiACE] web already running on :%d '
                              '(standalone daemon) - leaving it untouched',
                              self._web_port)
-                self.log_always(self._t('msg.web_running'))
+                self.log_always(self._t('msg.web_running', page=self._web_page()))
                 return
         # Port is free -> start the standalone daemon. Run via 'sh' so it
         # works even if the init script is root-only (-rwx------): ace.py
@@ -4889,9 +4895,22 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                            timeout=45, check=False)
             logging.info('[multiACE] web started via init daemon %s '
                          '(standalone, not a Klipper child)', self._WEB_INITD)
-            self.log_always(self._t('msg.web_running'))
+            self.log_always(self._t('msg.web_running', page=self._web_page()))
         except Exception as e:
             logging.info('[multiACE] init-daemon web start failed: %s', e)
+
+    def _web_page(self):
+        # As page_address in install.sh: without our nginx file the page is
+        # only at the address of the original multiACE.
+        for path in ('/etc/nginx/fluidd.d/multiace-web.conf',
+                     '/etc/nginx/sites-available/fluidd'):
+            try:
+                with open(path) as f:
+                    if 'location /multiacepro/' in f.read():
+                        return 'multiacepro'
+            except (OSError, ValueError):
+                pass
+        return 'multiace'
 
     def _disable_stock_entangle_detect(self):
         for head in range(4):
@@ -7503,6 +7522,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     'print_duration', 0.) > 30.
         except Exception:
             _is_resume = False
+        self._tangle_reset(not _is_resume)
         _src_head = getattr(self, '_resistance_pause_source_head', None)
         if not _is_resume:
             self._resistance_strikes.clear()
@@ -7623,6 +7643,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
 
     def _on_print_end(self, *args):
         self._job_note_end()
+        self._tangle_note_end()
         self._auto_feed_enabled = False
         self._print_tool_pins = {}
         self._print_virtual_raw = False
@@ -12162,6 +12183,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 self._info_per_ace[idx] = result
                 self._note_motion_end(idx, result)
                 self._note_follow_lost(idx, result)
+                self._tangle_status(idx, result)
                 self._lane_report_tick(idx, result)
 
                 # V1 FA-health monitor (parity with the V2 disarm/dropped-arm
@@ -25378,6 +25400,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             # user-facing umbrella for resistance-watch + chew-detector pauses
             'airprint_detection': bool(getattr(self, 'resistance_pause',
                                                False)),
+            'tangle_detection': bool(getattr(self, 'tangle_pause', False)),
+            'tangle_state': self._tangle_state(),
             'quad_replenish': bool(getattr(self, 'quad_replenish', False)),
             'purge_matrix': bool(getattr(self, 'purge_matrix', True)),
             'purge_scale': int(getattr(self, 'swap_purge_scale', 100)),
@@ -25448,6 +25472,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 ('airprint_detection',
                  getattr(self, 'resistance_pause', None),
                  getattr(self, '_airprint_cfg', None)),
+                ('tangle_detection', getattr(self, 'tangle_pause', None),
+                 getattr(self, '_tangle_pause_cfg', None)),
                 ('quad_replenish', getattr(self, 'quad_replenish', None),
                  getattr(self, '_quad_replenish_cfg', None)),
                 ('quad_first', getattr(self, 'quad_first', None),

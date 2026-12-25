@@ -35,6 +35,18 @@ MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page
 
 **Good to know:** The tag does not know how much filament is left. A refill needs its tag on the spool. During a print, a new spool is read when the print has ended. The first ACE Pro does not read Bambu Lab tags with MultiAce Pro.
 
+## Our pages on the printer's touchscreen
+
+| | |
+|---|---|
+| ![Home: the ACE unit with four spools, the four toolheads and the last print](docs/img/screen-home-machine.webp) | ![Filament: one ACE unit with four spools, and the buttons Load, Unload, Read tag and Edit](docs/img/screen-filament-spools.webp) |
+
+Two pages are ours: **Home** and **Filament**. You see the spools that are in the ACE units, load and unload them, read a tag, change a label and start the dryer, without a computer. Control, Files, Settings and everything else are Snapmaker's own pages, unchanged.
+
+It is your choice. The installer asks, and one line brings Snapmaker's Home page back. It needs the [Extended Firmware by paxx12](docs/U1-FIRMWARE.md#our-touchscreen-pages), 2.0.0-paxx12-24 or 2.1.2-paxx12-25. On other firmware the installer leaves the screen alone.
+
+**How it was tested:** An earlier build runs on our printer with 2.0.0-paxx12-24. This build, and Snapmaker's program of 2.1.2-paxx12-25, were tested on a computer with a simulated screen, not yet on a printer.
+
 ## What was missing, and what we added
 
 multiACE is the work of decay71 and does most of the job: loading, swaps during a print, runout refill, drying, calibration, the print check, Spoolman and much more. All of that is still here. These are the gaps that we met on our own printer, and what we did about them.
@@ -47,6 +59,7 @@ multiACE is the work of decay71 and does most of the job: loading, swaps during 
 | **Unknown spools.** You could link a new tag by assigning a spool to its slot, but the page did not point out a new tag, and there was no filament library. | The page tells you when it sees a new tag. Pick it from a library of more than 8,000 filaments, or fill in a short form, and the spool is known from then on. | Automated tests, simulated page |
 | **Moving a loaded spool.** Looking for a tag could turn a spool whose filament was in a toolhead. | A loaded slot is never turned to look for a tag. | Simulated |
 | **Labels after a quick swap.** The new spool could keep the label of the old one. | Another tag means another spool, and the label changes with it. | Simulated |
+| **A stuck spool.** An ACE 2 Pro reports no error when a spool is tangled, and the print goes on without filament. | The print pauses, with a message that names the slot. | The unit's own program code in a simulator; not yet with a real stuck spool |
 | **Installing.** Several steps over SSH, or a ready-made firmware image. | One line. It checks the printer first, verifies the download, makes a backup of the program and the settings, and puts the previous files back if the installation fails. | Containers |
 | **ACE firmware.** One unit at a time, and for ACE2-Open 1.1.60O you had to find Anycubic's file yourself. | One button for up to four ACE 2 Pro units, one after another, with the way back to Anycubic's version. | Simulated; the firmware itself was installed on one real unit with an earlier script |
 | **Seeing what happens.** Cards for the units and toolheads, with small spools and connecting lines. | A live picture of the printer: every unit, spool, tube and toolhead, and the carriage during a print. | Simulated |
@@ -121,7 +134,7 @@ MultiAce Pro works with its own spool list or with [Spoolman](https://github.com
 | Part | Supported |
 |---|---|
 | Printer | Snapmaker U1 only |
-| U1 firmware | Stock 1.4 to 2.2, or a [paxx12 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) based on one of these. We use 2.1.2-paxx12-25; the others rely on the work of multiACE. See [U1 firmware](docs/U1-FIRMWARE.md). |
+| U1 firmware | Stock 1.4 to 2.2, or a [paxx12 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) based on one of these. We use 2.0.0-paxx12-24; the others rely on the work of multiACE. See [U1 firmware](docs/U1-FIRMWARE.md). |
 | Number of units | 1 to 4, mixed types possible |
 
 | Unit | Works | Reads tags | One-step ACE firmware update |
@@ -149,7 +162,9 @@ Open a root SSH session on the printer and run this line:
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh
 ```
 
-The same line installs, updates and repairs. It also changes the original multiACE to MultiAce Pro and keeps your settings. When it is finished, open `http://PRINTER-IP/multiace/`.
+The package has everything in it: the program, the page and the touchscreen pages. On a printer that can show our touchscreen pages, the installer asks if you want them.
+
+The same line installs, updates and repairs. It also changes the original multiACE to MultiAce Pro and keeps your settings. When it is finished, open `http://PRINTER-IP/multiacepro/`.
 
 To see first what would happen, without changing anything:
 
@@ -178,6 +193,12 @@ Run the install line again, or open **Settings**, **MultiAce Pro updates** in th
 Read [U1 firmware](docs/U1-FIRMWARE.md) before you update the printer itself.
 
 ### Go back or uninstall
+
+Back to Snapmaker's own touchscreen, everything else stays:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --no-screen
+```
 
 Back to the original multiACE by decay71, with your settings:
 

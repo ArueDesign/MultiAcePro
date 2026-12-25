@@ -79,7 +79,7 @@ await page.evaluate(([card, list]) => {
     film.insertAdjacentHTML('beforeend', '<div class="list"><div class="ma-dash"></div></div>');
     film.querySelector('.list > div').append(document.querySelector('.ace-card .slot-row'));
   }
-  if (card) film.insertAdjacentHTML('beforeend', '<div class="card"><img src="icon.svg" alt=""><h1>MultiAce Pro</h1><h2>Coming soon</h2><p>Bambu Lab spools, read by the ACE 2 Pro on your Snapmaker U1</p><p>Free and open source, built on multiACE by decay71</p><p class="also"><b>Also coming soon</b><br>BambuStudio U1 for Mac, with full multiACE sync</p><small>Independent project, not made by Snapmaker, Anycubic or Bambu Lab. Recorded in the app with example spools. Reading a tag takes about 30 seconds and is shown faster.</small></div>');
+  if (card) film.insertAdjacentHTML('beforeend', '<div class="card"><img src="multiace-pro.svg" alt=""><h1>MultiAce Pro</h1><h2>Coming soon</h2><p>Bambu Lab spools, read by the ACE 2 Pro on your Snapmaker U1</p><p>Free and open source, built on multiACE by decay71</p><p class="also"><b>Also coming soon</b><br>BambuStudio U1 for Mac, with full multiACE sync</p><small>Independent project, not made by Snapmaker, Anycubic or Bambu Lab. Recorded in the app with example spools. Reading a tag takes about 30 seconds and is shown faster.</small></div>');
 }, [card, list]);
 await page.waitForTimeout(400); await page.clock.runFor(200);
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;

@@ -3160,6 +3160,7 @@ class AceProtocolAce2k(AceProtocol):
         # The lane encoder exists (ace2k_lane_counters); it is wired with
         # the motion phase.
         'has_decoder': False,
+        'has_assist_timer': False,
         'v1_fa_health_log': False,
         # No tag query per slot: the host reads the tags itself
         # (host_tag_session) and the reads arrive in the status.

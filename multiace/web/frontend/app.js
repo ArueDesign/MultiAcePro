@@ -1,7 +1,7 @@
 const { createApp, ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } = Vue;
-// Behind nginx the UI lives at /multiace; the dev server serves it from the
+// Behind nginx the UI lives at /multiacepro (or /multiace, as in multiACE); the dev server serves it from the
 // root. Deriving the base from the path keeps one bundle working in both.
-const BASE = location.pathname.startsWith("/multiace") ? "/multiace" : "";
+const BASE = (/^\/multiace(pro)?(?=\/|$)/.exec(location.pathname) || [""])[0];
 const API = BASE + "/api";
 const WS_URL = (location.protocol === "https:" ? "wss://" : "ws://")
              + location.host + BASE + "/ws";
@@ -282,6 +282,8 @@ const __maApp = createApp({
       spoollink: false,
       spoollink_agent: false,
       airprint_detection: false,
+      tangle_detection: false,
+      tangle_state: "none",
       // Default TRUE, like the engine: the checkbox must not read as off
       // for the instant before the first state arrives.
       purge_matrix: true,
@@ -604,6 +606,8 @@ const __maApp = createApp({
       state.spoollink = !!s.spoollink;
       state.spoollink_agent = !!s.spoollink_agent;
       state.airprint_detection = !!s.airprint_detection;
+      state.tangle_detection = !!s.tangle_detection;
+      state.tangle_state = s.tangle_state || "none";
       state.quad_replenish = !!s.quad_replenish;
       state.quad_first = !!s.quad_first;
       state.purge_matrix = (s.purge_matrix === undefined)
@@ -2190,7 +2194,7 @@ const __maApp = createApp({
     }
     // The full UI is this same page without ?panel=1. Derived from the
     // current URL rather than hardcoded, so it stays right whether we are
-    // served under /multiace/ or off the root in a dev setup. Opened in a
+    // served under /multiacepro/ or off the root in a dev setup. Opened in a
     // new tab on purpose - a plain link would navigate the camera TILE to
     // the full interface, inside a 190px box.
     const fullUiHref = location.pathname;
@@ -4009,6 +4013,17 @@ const __maApp = createApp({
           method: "POST",
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({name: "ACE_SET_PA_SYNC",
+                                args: {ENABLE: enable ? 1 : 0}}),
+        });
+      } catch (_) {}
+      reloadState();
+    }
+    async function setTangleDetection(enable) {
+      try {
+        await fetch(`${API}/macro`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({name: "ACE_SET_TANGLE_DETECTION",
                                 args: {ENABLE: enable ? 1 : 0}}),
         });
       } catch (_) {}
@@ -11072,7 +11087,7 @@ const __maApp = createApp({
       slotTitle, switchAce, loadSlot, slotIsEmpty, aceFlashEngine, aceHasDryer, aceHasDecoder, loadFeederHead, slotLoadedInHead, loadAll, unloadHead, unloadAll, ejectSlot, ejectAll, ejectSpools, ejectLocked, setEjectLock, PF_OPTION_KEYS, pfOptionShown, pfOptionToggle, pfSensToggle, cancelUnloadAll, anyUnloading, setHeadManual, setHeadFeeder, setHeadAce, headToggle, headSelect, aceOptionsForHead, headAceOf, aceProtoTitle, unitDriverLabel, assignUnit, forgetUnit, renameUnit, locateUnit, devNameValue, devNameInput, devNameCommit, deviceStatus, deviceDriver, driverOnlyActive, driverToggle, driverNote, driversRestartNeeded, chainBlocked, chainToggle, chainNote, perAceCount, aceCfwTitle, visibleAces, unwiredAces, gridAces, openHeadPicker, isToolheadOccupied, slotHeadHasNoAce, needsReload, toolheadOps, bgEnabledFor, multiBgPossible, setBgHead, bgMode, setBgMode, setBgInitial, setPickupCleaning, setConfirmCommands, setRememberFilament, setPaSync, setAutoDry, autoDryValue, autoDryInput, autoDryCommit, autoDryPairInvalid, autoDryFieldError, autoDryEnable, autoDrySetMaster, autoDryMasters, spoolmanUrl, spoolmanBusy, spoolmanStatusText, saveSpoolmanUrl, setSpoolmanAuto, spoolmanSync,
       spoolmanConnected, spoolmanUrlSet, setSpoolMode, smQuery, smRows, smError, smBusy, smOpen, smSearchDebounced, smAdopt,
       smPing, smPingInfo, spoolmanPing, spoolQuery, smPick, smPickTarget, smAdoptStaged,
-      spoolBadgeCls, spoolBadgeLabel, headTileEmpty, orcaProfile, orcaPlugin, virtualTools, virtualToolGroups, toolTargetOptions, setToolMapTarget, colorName, setToolMap, resetToolMap, setAirprintDetection, setQuadReplenish, setQuadFirst, setPurgeMatrix, setPurgePolicy, resetPurgeCustom, purgeResetBusy, purgePolicyValue, purgePolicyInput, FILAMENT_SWATCHES, knownColors, knownColorChips, pickerHexInput, pickerGaugePct, pickerSubline, sameSwatch, pickerTouch, pickerRfidSku, pickerTagFormat, pickerCodeKind, pickerUidExtra, tagFormatLabel, pickerHeadTag, pickerHeadKind, spoolDdOpen, spoolDdPick, spoolDdCurrent, headRfidBusy, headRfidNote, readHeadRfid,
+      spoolBadgeCls, spoolBadgeLabel, headTileEmpty, orcaProfile, orcaPlugin, virtualTools, virtualToolGroups, toolTargetOptions, setToolMapTarget, colorName, setToolMap, resetToolMap, setAirprintDetection, setTangleDetection, setQuadReplenish, setQuadFirst, setPurgeMatrix, setPurgePolicy, resetPurgeCustom, purgeResetBusy, purgePolicyValue, purgePolicyInput, FILAMENT_SWATCHES, knownColors, knownColorChips, pickerHexInput, pickerGaugePct, pickerSubline, sameSwatch, pickerTouch, pickerRfidSku, pickerTagFormat, pickerCodeKind, pickerUidExtra, tagFormatLabel, pickerHeadTag, pickerHeadKind, spoolDdOpen, spoolDdPick, spoolDdCurrent, headRfidBusy, headRfidNote, readHeadRfid,
       addFluiddCamera, fluiddCamBusy, fluiddCamMsg,
       spoolImportMode, spoolFileInput, spoolListShown,
       spoolList, spoolForSlot, spoolForHead, spoolSlotLabel, spoolWeightLabel, spoolTitle,

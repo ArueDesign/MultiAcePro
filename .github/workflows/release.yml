@@ -33,6 +33,16 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match multiace/VERSION ($(cat multiace/VERSION))"
             exit 1
           fi
+      # Compiled once, see screen/README.md. The build accepts only the file
+      # whose checksum is in multiace/screen/PACKAGE.
+      - name: Fetch the touchscreen program
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="$(awk '$1 == "version" { print $2 }' multiace/screen/PACKAGE)"
+          gh release download "screen-v$v" -p "screen-$v.tar.gz" -D screen-package
+          echo "MULTIACE_SCREEN_PACKAGE=$PWD/screen-package/screen-$v.tar.gz" >>"$GITHUB_ENV"
       - run: scripts/build-release.sh dist
       - name: Built twice, the same archive
         run: |
@@ -71,6 +81,8 @@ jobs:
           Install, update or repair, in a root SSH session on the printer:
 
               curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
+
+          One file has everything: the program, the page, and the touchscreen pages.
 
           What changed: [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)
           EOF

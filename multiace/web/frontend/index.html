@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#1c1d1f">
   <title>MultiAce Pro</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="icon" type="image/svg+xml" href="multiace-pro.svg">
+  <link rel="apple-touch-icon" href="multiace-pro-180.png">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="style-new.css">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -2454,6 +2455,16 @@
       <p class="muted small" :title="uiTheme === 'new' ? t('ui.config.airprint_detection_hint') : null">{{
         uiTheme === 'new' ? t('ui.config.nt_airprint_detection_short') : t('ui.config.airprint_detection_hint') }}</p>
       </div>
+      <!-- 'none' = no connected unit that reports it (only the ACE 2 does). -->
+      <div class="nt-tile" v-if="state.tangle_state !== 'none'">
+      <h3>{{ t('ui.config.tangle_detection') }}</h3>
+      <label class="pickup-clean-toggle">
+        <input type="checkbox" :checked="state.tangle_detection"
+               @change="setTangleDetection($event.target.checked)">
+        {{ t('ui.config.tangle_detection_label') }}
+      </label>
+      <p class="muted small">{{ t('ui.config.tangle_detection_hint') }}</p>
+      </div>
       <div class="nt-tile">
       <h3>{{ t('ui.config.notify_title') }}</h3>
       <!-- Browsers allow system notifications only on https or localhost;
@@ -4818,7 +4829,7 @@ reboot</pre>
 <script src="vendor/vue.global.prod.js"></script>
 <script src="gcode_preview.js"></script>
 <script src="arue-ui.js?v=9010a7230a"></script>
-<script src="tags.js?v=57062d5203"></script>
+<script src="tags.js?v=096324e1a1"></script>
 <script src="app.js"></script>
 </body>
 </html>
