@@ -63,7 +63,7 @@ If you want to support the person who wrote most of this program, support decay7
 
 ## MultiAce Pro
 
-[ARUÉ Design](https://aruedesign.ca) made the changes in this fork: the Bambu Lab reading on insert, the tag formats, the set-up of new spools, the page design, the installer, the one-step ACE firmware update, the tangle detection and the touchscreen pages.
+**Mehran HPR** ([ARUÉ Design](https://aruedesign.ca)) made the changes in this fork: the Bambu Lab reading on insert, the tag formats, the set-up of new spools, the page design, the installer, the one-step ACE firmware update, the tangle detection and the touchscreen pages.
 
 Did we forget you, or is something here wrong? Please open an [issue](https://github.com/ArueDesign/MultiAcePro/issues).
 

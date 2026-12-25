@@ -7,7 +7,9 @@
 
 It reads Bambu Lab, Anycubic, OpenSpool, TigerTag, Elegoo, OpenTag3D, SpoolEase and QIDI tags, and you can [add your own format](docs/ADD-A-TAG.md). [How each one was tested](#supported-filament-tags).
 
-MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page for computer and phone. It is a free fork of [multiACE](https://github.com/decay71/multiACE) by decay71.
+MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page for computer and phone. It is free.
+
+**Built by Mehran HPR** ([ARUÉ Design](https://aruedesign.ca)) as an independent project, based on [multiACE](https://github.com/decay71/multiACE) by decay71.
 
 [![Release](https://img.shields.io/github/v/release/ArueDesign/MultiAcePro?label=release&color=e39a12)](https://github.com/ArueDesign/MultiAcePro/releases)
 [![Tests](https://github.com/ArueDesign/MultiAcePro/actions/workflows/tests.yml/badge.svg)](https://github.com/ArueDesign/MultiAcePro/actions/workflows/tests.yml)
@@ -261,6 +263,8 @@ You do not have to write code to help. The most useful things right now:
 - MultiAce Pro sends no usage data. It contacts GitHub when you install, look for updates or prepare the ACE firmware, and PyPI when the page is installed. When you open a file in the print check, your browser may load the Python runtime Pyodide from cdn.jsdelivr.net; the file itself stays between your browser and the printer.
 
 ## Credits, support and licence
+
+**Mehran HPR** ([ARUÉ Design](https://aruedesign.ca)) built MultiAce Pro, at first only for personal use. Everything was already running on one printer before any of it was on GitHub. Then it grew into something bigger, and now it is shared with everyone. That is why it is an independent project and not a part of multiACE.
 
 MultiAce Pro is multiACE by **[decay71](https://github.com/decay71)** with changes. It also stands on the work of **[paxx12](https://github.com/paxx12)** (Extended Firmware), **[BlackFrogKok](https://github.com/BlackFrogKok)** (SnapAce), **[Simon-CR](https://github.com/Simon-CR)** (ACE2-Open), **[hakimio](https://github.com/hakimio)** (ACE 2 Pro protocol), **[tobecwb](https://github.com/tobecwb)** (ace2k), the [Bambu Research Group](https://github.com/Bambu-Research-Group/RFID-Tag-Guide), [Spoolman](https://github.com/Donkie/Spoolman) and many others. They are all named in [CREDITS.md](CREDITS.md).
 
