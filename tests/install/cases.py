@@ -873,7 +873,10 @@ def connection_lost():
             p = subprocess.Popen(shell(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env(), start_new_session=True)
             p.stdin.write(text); p.stdin.close(); out, pid = p.stdout.fileno(), p.pid
         seen = b""
-        while b"Installing." not in seen: seen += os.read(out, 4096)
+        while b"Installing." not in seen:
+            b = os.read(out, 4096)
+            check(b, "the installer gets to work", seen.decode(errors="replace"))
+            seen += b
         os.close(out)
         os.waitpid(pid, 0)
         check(version_installed() == VERSION and read(EXTRAS + "/filament_feed.py") == read(EXTRAS + "/filament_feed_ace.py"), "all files are in place")
