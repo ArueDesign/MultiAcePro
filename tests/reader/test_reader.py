@@ -4,6 +4,7 @@ import json
 import logging
 import statistics
 import unittest
+from unittest import mock
 
 import load
 from load import make_ace, new, old, reader
@@ -12,6 +13,7 @@ from sim import AUTH, HALT, Mifare, Ntag, Unit, bambu_keys, dump_blocks
 logging.disable(logging.CRITICAL)
 UID = '899334FC'                 # the UID of the published dump
 SIDE_B = '1EF5E298'
+TRAY = '5C3AA424EC4B439C8C199CCA89027249'   # block 9 of the dump
 NT = '043EA551C32A81'
 NT2 = '04112233445566'
 
@@ -74,9 +76,47 @@ class BambuRead(unittest.TestCase):
             ident = 0.25
             rec, _, _ = read(u)
             self.check_dump(rec)
-            print('\n  one Bambu read: %d ops, %.1f s at %d ms per op'
-                  % (len(u.ops), u.now - t - ident, op_s * 1000), end='')
-            self.assertLess(len(u.ops), 160)
+            ops, took = len(u.ops), u.now - t - ident
+            mod = new('ace_rc522')
+            with mock.patch.object(mod, 'BAMBU_EXTRA_BLOCKS', ()):
+                u = Unit(op_s)
+                u.cards[0] = Mifare(UID)
+                t = u.now
+                rec, _, _ = read(u)
+                self.assertNotIn('tray_uid', rec)
+            print('\n  one Bambu read: %d ops, %.1f s at %d ms per op; '
+                  'without temperatures and tray UID %d ops, %.1f s'
+                  % (ops, took, op_s * 1000, len(u.ops),
+                     u.now - t - ident), end='')
+            self.assertLess(ops, 190)
+
+    def test_temperatures_and_tray(self):
+        u = Unit()
+        u.cards[0] = Mifare(UID)
+        rec = read(u)[0]
+        self.assertEqual(rec['tray_uid'], TRAY)
+        self.assertEqual(
+            {k: rec['info'][k] for k in ('dry_temp', 'dry_hours', 'max_temp',
+                                         'min_temp', 'bed_temp')},
+            {'dry_temp': 65, 'dry_hours': 8, 'max_temp': 260,
+             'min_temp': 230, 'bed_temp': 0})
+
+    def test_extra_blocks_may_fail(self):
+        """Sector 2 refuses its key, or the link is slow: the record stays."""
+        keys = bambu_keys(bytes.fromhex(UID))
+        keys[2] = b'\xff' * 6
+        u = Unit()
+        u.cards[0] = Mifare(UID, keys=keys)
+        rec, moved, _ = read(u)
+        self.check_dump(rec)
+        self.assertEqual((moved, rec['info']['max_temp']), (0, 260))
+        self.assertNotIn('tray_uid', rec)
+        self.assertTrue(u.clean(0))
+        u = Unit(0.125)
+        u.cards[0] = Mifare(UID)
+        rec, _, _ = read(u)
+        self.check_dump(rec)
+        self.assertTrue(u.clean(0))
 
     def test_halted_card_needs_the_field_restart(self):
         u = Unit()
@@ -169,7 +209,7 @@ class BambuRead(unittest.TestCase):
             self.assertLess(u.now - t, 11, k)
         print('\n  card removed at each of %d steps: %d UID-only, %d full, '
               '0 wrong' % (steps, steps - full, full), end='')
-        self.assertLess(full, 30)      # only once everything was in the buffer
+        self.assertLess(full, 80)      # only once the record was in the buffer
 
     def test_one_lost_reply_at_every_step(self):
         u = Unit()
@@ -343,7 +383,7 @@ class WholeRead(unittest.TestCase):
 
     def test_failed_read_is_what_v200_does(self):
         """Unknown keys: the registry, the binding and the messages are
-        those of the unpatched reader."""
+        those of the unmodified reader."""
         state = {}
         for name, lo in (('old', old), ('new', new)):
             u = Unit()
@@ -370,7 +410,8 @@ class WholeRead(unittest.TestCase):
             self.assertEqual(ace._spool_binding, {'0_0': '7'})
 
     def test_anycubic_and_blank_tags_unchanged(self):
-        """Same operations in the same order, same stored result."""
+        """Same stored result; the operations of the Anycubic tag too. A
+        blank tag is read twice instead of three times with moves."""
         with open(load.HERE + '/anycubic_ntag_dump.json') as f:
             d = json.load(f)
         user = b''.join(bytes(d.get(str(p), [0] * 4)) for p in range(4, 40))
@@ -386,8 +427,9 @@ class WholeRead(unittest.TestCase):
                               ace._rc_last_uid)
             if data:
                 self.assertEqual(seen['old'], seen['new'])
-            else:     # a blank tag: fewer pages are read, same outcome
-                self.assertEqual(seen['old'][1:], seen['new'][1:])
+            else:
+                self.assertEqual(seen['old'][2:], seen['new'][2:])
+                self.assertEqual(seen['old'][1][-1:], seen['new'][1])
         self.assertTrue(seen['new'][3])
 
     def test_tag_after_a_bambu_read(self):
@@ -419,7 +461,7 @@ class Sticker(unittest.TestCase):
                           'openspool', NT))
         o = self.stored(Ntag(NT, user, size=0x3E), old)
         self.assertEqual((o['type'], o['brand']), ('PETG', ''))
-        print('\n  the same sticker on unpatched v2.00: type %r, brand %r'
+        print('\n  the same sticker on unmodified v2.00: type %r, brand %r'
               % (o['type'], o['brand']), end='')
 
     def test_neighbours_sticker_is_not_mixed_in(self):

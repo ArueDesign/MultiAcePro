@@ -29,6 +29,7 @@ SPOOL_COLOR_WARN_DIST = 60.0
 # is a position reset (SET_POSITION / homing), not extrusion - ignore it.
 SPOOL_SAMPLE_MAX_MM = 200.
 SPOOL_FILAMENT_AREA_MM2 = 2.405      # 1.75mm filament
+SPOOL_DENSITY_RANGE = (0.3, 12.)     # metal filled PETG has 4
 SPOOL_DENSITY_DEFAULT = 1.24         # g/cm3 (PLA)
 SPOOL_DENSITY_BY_MATERIAL = {
     'pla': 1.24, 'petg': 1.27, 'abs': 1.04, 'asa': 1.07, 'tpu': 1.21,
@@ -457,6 +458,29 @@ class SpoolMixin:
         except Exception:
             return None
 
+    @staticmethod
+    def _spool_row(row):
+        """A record from a file (the table on the printer, an import) as the
+        tag code can use it: `sku` is text, `rolls` is {tray code: [card
+        UID, ...]}. The file can be edited by hand or damaged, and an error
+        inside a command that is no command error stops Klipper."""
+        row = dict(row)
+        sku = row.get('sku')
+        if not isinstance(sku, str):
+            row['sku'] = ('%d' % sku if isinstance(sku, int)
+                          and not isinstance(sku, bool) else '')
+        rolls = SpoolMixin._clean_rolls(row.pop('rolls', None))
+        if rolls:
+            row['rolls'] = rolls
+        return row
+
+    @staticmethod
+    def _clean_rolls(rolls):
+        return {tray: [c for c in cards if isinstance(c, str)]
+                for tray, cards in rolls.items()
+                if isinstance(tray, str) and isinstance(cards, list)
+                } if isinstance(rolls, dict) else {}
+
     def _load_spool_db(self):
         """Read the spool table. Missing/corrupt file -> empty table, never
         a startup failure: filament book-keeping must not keep a printer
@@ -465,15 +489,20 @@ class SpoolMixin:
             with open(self.spool_db_path, 'r') as f:
                 data = json.load(f)
             sp = data.get('spools') or {}
-            self._spools = {str(k): dict(v) for k, v in sp.items()
+            self._spools = {str(k): self._spool_row(v) for k, v in sp.items()
                             if isinstance(v, dict)}
             self._spool_binding = {str(k): str(v) for k, v in
                                    (data.get('binding') or {}).items()}
             self._spool_next_id = int(data.get('next_id', 1))
+            self._tray_cards = self._clean_rolls(data.get('tray_cards'))
         except (IOError, OSError, ValueError, TypeError, AttributeError) as e:
             logging.info('[multiACE] [spool] no usable table at %s (%s) - '
                          'starting empty' % (self.spool_db_path, e))
             self._spools, self._spool_binding, self._spool_next_id = {}, {}, 1
+            self._tray_cards = {}
+        for sp in self._spools.values():
+            for tray, cards in (sp.get('rolls') or {}).items():
+                self._note_tray_cards(tray, cards)
         # A binding pointing at a deleted spool is dead weight - drop it.
         for key in [k for k, v in self._spool_binding.items()
                     if v not in self._spools]:
@@ -508,7 +537,8 @@ class SpoolMixin:
             with open(tmp, 'w') as f:
                 json.dump({'spools': self._spools,
                            'binding': self._spool_binding,
-                           'next_id': self._spool_next_id}, f, indent=1)
+                           'next_id': self._spool_next_id,
+                           'tray_cards': self._tray_cards}, f, indent=1)
             if backup:
                 try:
                     if os.path.exists(self.spool_db_path):
@@ -652,7 +682,7 @@ class SpoolMixin:
                 if self._spool_in_world(sp)
                 and base in self._sku_bases(sp.get('sku'))]
 
-    def _spool_unique_sku(self, sku):
+    def _spool_unique_sku(self, sku, linked=None):
         """A SKU must identify ONE table entry, so a collision gets a '_2',
         '_3', ... suffix. Underscore, not '#': '#' terminates gcode
         arguments, so 'X#2' would arrive as 'X' and silently produce the
@@ -663,13 +693,18 @@ class SpoolMixin:
         tag still says 'X' - so it is a hand-managed entry by construction.
         That is the accepted limit of using factory spools: auto-binding
         works for one spool per article, a second
-        one in SIMULTANEOUS use needs its own written tag."""
+        one in SIMULTANEOUS use needs its own written tag.
+
+        `linked`: only spools with (True) or without (False) a Spoolman id
+        count, the other list never takes part in the same tag matching."""
         base = (sku or '').strip()
         if not base:
             return base, False
         taken = set()
         for sp in self._spools.values():
-            taken.update(self._sku_codes(sp.get('sku')))
+            if linked in (None, bool(str(sp.get('spoolman_id')
+                                         or '').strip())):
+                taken.update(self._sku_codes(sp.get('sku')))
         if not (set(self._sku_codes(base)) & taken):
             return base, False
         n = 2
@@ -911,6 +946,17 @@ class SpoolMixin:
                 '[multiACE] [spool] feeder read on head %d: card_uid=%s '
                 'sku_int=%s' % (self._raw(head), uid_hex or '-',
                                 _sku_i or '-'))
+            self._spool_bind_head_codes(head, cands)
+        except Exception as e:
+            logging.info('[multiACE] [spool] head tag bind failed '
+                         '(ignored): %s' % e)
+
+    def _spool_bind_head_codes(self, head, cands):
+        """Bind a feeder head by the codes of the card at its reader, the
+        first known one decides. Rules: see _spool_head_reader_capture."""
+        try:
+            if self.head_uses_ace(head):
+                return
             # Only the SPOOLLINK world defers to a SpoolLink resolution -
             # in multiace (local/spoolman) the heartbeat takes the stamp
             # back anyway, so skipping the bind here would just lose the
@@ -993,8 +1039,149 @@ class SpoolMixin:
         Otherwise the sku decides (with `unbind`), and the UID only runs
         with unbind=False: its no-match line still triggers the web's
         card_uids adopt, but it must not release the binding the sku just
-        made. Only a UID -> it decides alone (with `unbind`)."""
+        made. Only a UID -> it decides alone (with `unbind`).
+
+        A Bambu Lab roll has two chips with different UIDs and one tray UID
+        both carry. An unknown UID with a known tray UID is the other side of
+        that roll: it binds the same spool, which then learns the UID."""
         uid = str(uid or '').strip()
+        u = self._sku_canon(uid)
+        tray = self._slot_tray_code(ace_idx, slot, uid) if u else ''
+        if (tray and self._spool_by_sku(uid)[1] is None
+                and self._spool_by_sku(tray)[1] is not None):
+            spool = self._spool_bind_by_tag(ace_idx, slot, tray,
+                                            unbind=unbind)
+            self._spool_learn_code(spool, uid, 'card UID')
+            self._spool_learn_tray(spool, uid, tray)
+            return spool
+        spool = self._spool_bind_read_codes(
+            ace_idx, slot, uid,
+            sku or self._slot_link_code(ace_idx, slot, uid), unbind)
+        self._spool_learn_tray(spool, uid, tray)
+        return spool
+
+    # The tray UID in a spool's code list. The prefix keeps it apart from a
+    # card UID everywhere, also for Spoolman's card_uids.
+    TRAY_PREFIX = 'TRAY-'
+
+    def _slot_tag_note(self, idx, slot, uid=None):
+        """What the last read of this slot delivered beside the identity:
+        {'uid', 'info', 'tray', 'link'}; {} when it belongs to another card
+        than the one there now."""
+        try:
+            want = self._sku_canon(uid or self._slot_read_uid(idx, slot))
+            for ent in ((getattr(self, '_rc_last_info', None) or {}).get(
+                            (int(idx), int(slot))),
+                        ((getattr(self, '_gen1_tunnel_reads', None) or {})
+                         .get(int(idx)) or {}).get(int(slot))):
+                if want and ent and self._sku_canon(ent.get('uid')) == want:
+                    return ent
+            return {}
+        except Exception:
+            return {}
+
+    def _slot_tray_code(self, idx, slot, uid=None):
+        tray = self._slot_tag_note(idx, slot, uid).get('tray')
+        return self.TRAY_PREFIX + tray if tray else ''
+
+    MAX_TRAY_NOTES = 500
+
+    def _spool_learn_tray(self, spool, uid, tray):
+        """Add the tray UID of a card to its spool and note in the record
+        which cards have it: `rolls` = {tray code: [card UID, ...]}. The
+        codes of one roll then stay together, see _roll_codes."""
+        if not spool or not tray:
+            return
+        self._spool_learn_code(spool, tray, 'tray UID')
+        codes = self._sku_codes(spool.get('sku'))
+        uid = str(uid or '').strip().upper()
+        if self._sku_canon(tray) in codes and self._sku_canon(uid) in codes:
+            tray = tray.upper()
+            rolls = spool.setdefault('rolls', {})
+            cards = self._note_tray_cards(tray,
+                                          (rolls.get(tray) or []) + [uid])
+            if rolls.get(tray) != cards:
+                rolls[tray] = cards
+                self._save_spool_db()
+
+    def _note_tray_cards(self, tray, cards):
+        """Remember which cards have this tray UID; returns all known ones.
+        It is a fact about the roll, not about its spool: a Spoolman spool
+        leaves the table when its roll leaves the slot, and the next read
+        shows one side only. Without this note removing or moving that side
+        would leave the other card linked in Spoolman."""
+        known = self._tray_cards.pop(tray, [])
+        self._tray_cards[tray] = known + [c for c in dict.fromkeys(cards)
+                                          if c not in known]
+        while len(self._tray_cards) > self.MAX_TRAY_NOTES:
+            self._tray_cards.pop(next(iter(self._tray_cards)))
+        return list(self._tray_cards[tray])
+
+    def _roll_codes(self, code):
+        """The canonical codes that belong to the same physical roll as this
+        one: both cards of a Bambu Lab roll and its tray UID, as far as reads
+        have shown them. Any other code stands alone."""
+        links = []
+        for noted in [self._tray_cards] + [sp.get('rolls') or {}
+                                           for sp in self._spools.values()]:
+            for tray, cards in noted.items():
+                links.append({self._sku_canon(c) for c in [tray] + cards})
+        notes = list((getattr(self, '_rc_last_info', None) or {}).values())
+        for slots in (getattr(self, '_gen1_tunnel_reads', None)
+                      or {}).values():
+            notes += (slots or {}).values()
+        for ent in notes:
+            if ent and ent.get('tray') and ent.get('uid'):
+                links.append({self._sku_canon(ent['uid']), self._sku_canon(
+                    self.TRAY_PREFIX + ent['tray'])})
+        out = {self._sku_canon(code)}
+        while True:
+            more = set().union(*(x for x in links if x & out)) - out
+            if not more:
+                return out
+            out |= more
+
+    def _tag_spool_code(self, info):
+        """The table code of the Spoolman spool a tag names (SM<id>), ''
+        without one or outside the Spoolman world."""
+        n = (info or {}).get('spool_id')
+        if not n or getattr(self, 'spool_mode', 'local') == 'local':
+            return ''
+        return 'SM%d' % int(n)
+
+    def _slot_link_code(self, idx, slot, uid=None):
+        return self._tag_spool_code(
+            self._slot_tag_note(idx, slot, uid).get('info'))
+
+    def _spool_code_holder(self, code, but=None):
+        """Id of the spool whose code list has exactly this code, or None.
+        Only spools of the active list, as in _spool_by_sku: one that
+        nobody sees and no read finds does not hold a tag."""
+        want = self._sku_canon(code)
+        return next((str(s) for s, sp in self._spools.items()
+                     if str(s) != str(but) and self._spool_in_world(sp)
+                     and want in self._sku_codes(sp.get('sku'))), None)
+
+    def _spool_learn_code(self, spool, code, what):
+        """Add a code a read proved to be this spool's. Never one another
+        spool holds."""
+        try:
+            if (not spool or not self._sku_canon(code)
+                    or self._spool_code_holder(code) is not None):
+                return False
+            old = (spool.get('sku') or '').strip()
+            spool['sku'] = '%s,%s' % (old, code) if old else code
+            self._save_spool_db(backup=True)
+            msg = '[multiACE] spool #%s: learned %s %s' % (
+                spool.get('id'), what, code)
+            logging.info(msg)
+            self.log_always(msg)
+            return True
+        except Exception as e:
+            logging.info('[multiACE] [spool] learn skipped: %s' % e)
+            return False
+
+    def _spool_bind_read_codes(self, ace_idx, slot, uid, sku, unbind):
         sku = str(sku or '').strip()
         u = self._sku_canon(uid)
         if u and self._spool_by_sku(uid)[1] is not None:
@@ -1396,8 +1583,11 @@ class SpoolMixin:
                     if len(hx) == 6 and all(c in '0123456789abcdefABCDEF'
                                             for c in hx):
                         rgb = [int(hx[k:k + 2], 16) for k in (0, 2, 4)]
-                    if (sp and self._sku_canon(uid)
-                            in self._sku_codes(sp.get('sku'))
+                    if (sp and (self._sku_canon(uid)
+                                in self._sku_codes(sp.get('sku'))
+                                # the tag names this very Spoolman spool
+                                or 'SM' + str(sp.get('spoolman_id') or '?')
+                                == self._slot_link_code(idx, i, uid))
                             and mat and mat.upper() != 'NONE'
                             and rgb is not None):
                         tt = ((self._gen1_tunnel_reads.get(idx) or {})
@@ -1676,6 +1866,188 @@ class SpoolMixin:
         except Exception:
             return ''
 
+    # Optional numbers of a spool: shown and stored, never applied.
+    SPOOL_NUMBERS = (('MINTEMP', 'min_temp', 500), ('MAXTEMP', 'max_temp', 500),
+                     ('BEDMIN', 'bed_min_temp', 200),
+                     ('BEDMAX', 'bed_max_temp', 200),
+                     ('DIAMETER', 'diameter_mm', 4))
+
+    def _spool_numbers(self, gcmd, spool):
+        """The SPOOL_NUMBERS of a command into the spool; 0 or an empty
+        value removes one. All are checked before the first is stored.
+        Returns whether the command had any."""
+        new = {}
+        for param, key, top in self.SPOOL_NUMBERS:
+            v = gcmd.get(param, None)
+            if v is None:
+                continue
+            v = (gcmd.get_float(param, minval=0., maxval=float(top))
+                 if v.strip() else 0.)
+            new[key] = (round(v, 2) if key == 'diameter_mm'
+                        else int(round(v)))
+        both = dict(spool, **new)
+        for low, high in (('min_temp', 'max_temp'),
+                          ('bed_min_temp', 'bed_max_temp')):
+            if both.get(low) and both.get(high) and both[low] > both[high]:
+                raise self._ace_error(gcmd, '%s is higher than %s'
+                                      % (low, high), code=200)
+        for key, v in new.items():
+            if v:
+                spool[key] = v
+            else:
+                spool.pop(key, None)
+        return bool(new)
+
+    @staticmethod
+    def _tag_code_arg(code):
+        """A tag code from a command. '04:AB:..' becomes '04AB..', '' when it
+        cannot be one code."""
+        code = (code or '').strip()
+        if re.fullmatch(r'[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2})+', code):
+            code = code.replace(':', '').upper()
+        return code if re.fullmatch(r'[^\s,;"\'#=]{1,64}', code) else ''
+
+    cmd_ACE_SPOOL_TAG_help = (
+        '[multiACE] Tag codes of a spool: ACE_SPOOL_TAG ID=n ADD=<code> '
+        '[MOVE=1] or ACE_SPOOL_TAG ID=n REMOVE=<code>. A code another spool '
+        'has is refused, MOVE=1 takes it over.')
+
+    def cmd_ACE_SPOOL_TAG(self, gcmd):
+        sid = str(gcmd.get_int('ID', minval=1))
+        spool = self._spools.get(sid)
+        if spool is None:
+            raise self._ace_error(gcmd, 'No spool #%s in the table' % sid,
+                                  code=200)
+        add, remove = gcmd.get('ADD', None), gcmd.get('REMOVE', None)
+        if (add is None) == (remove is None):
+            raise self._ace_error(gcmd, 'Use either ADD= or REMOVE=',
+                                  code=200)
+        code = (self._tag_code_arg(add) if add is not None else
+                self._tag_code_arg(remove) or remove.strip())
+        if not code:
+            raise self._ace_error(gcmd, 'This is not a tag code', code=200)
+        want = self._sku_canon(code)
+        if remove is not None:
+            if want not in self._sku_codes(spool.get('sku')):
+                raise self._ace_error(gcmd, 'Spool #%s has no tag code %s'
+                                      % (sid, code), code=200)
+            gone = self._spool_drop_codes(sid, self._roll_codes(code))
+            self._save_spool_db(backup=True)
+            self.log_always('[multiACE] Spool #%s: tag code %s removed'
+                            % (sid, ', '.join(gone)))
+            self._spool_release_removed(sid, gone)
+            return
+        move = gcmd.get_int('MOVE', 0, minval=0, maxval=1)
+        # A Bambu Lab roll moves as a whole: with its tray UID left behind,
+        # the other side of the roll would still bind the old spool.
+        roll = self._roll_codes(code)
+        add, taken, rolls = [code], {}, {}
+        for other, sp in self._spools.items():
+            if str(other) != sid and roll & set(self._sku_codes(
+                    sp.get('sku'))):
+                if not move:
+                    if not self._spool_in_world(sp):
+                        continue
+                    raise self._ace_error(gcmd, self._t(
+                        'msg.spool_sku_taken', sku=code, id=other), 200)
+                rolls.update({k: v for k, v in (sp.get('rolls') or {}).items()
+                              if self._sku_canon(k) in roll})
+                taken[str(other)] = self._spool_drop_codes(other, roll)
+                add += taken[str(other)]
+        for other, gone in taken.items():
+            self.log_always('[multiACE] Spool #%s: tag code %s moved to '
+                            'spool #%s' % (other, ', '.join(gone), sid))
+            # Also where the other card of the roll was read last, or at a
+            # toolhead: no filament is booked on a spool without its tag.
+            self._spool_release_removed(other, gone)
+        for c in add:
+            if self._sku_canon(c) not in self._sku_codes(spool.get('sku')):
+                old = (spool.get('sku') or '').strip()
+                spool['sku'] = '%s,%s' % (old, c) if old else c
+        if rolls:
+            spool['rolls'] = dict(spool.get('rolls') or {}, **rolls)
+        self._save_spool_db(backup=True)
+        self.log_always('[multiACE] Spool #%s: tag code %s added'
+                        % (sid, code))
+        self._spool_bind_where_read(roll)
+
+    def _spool_bind_where_read(self, codes):
+        """A spool was just given these canonical codes: bind it where a card
+        with one of them sits right now, in a slot or at a toolhead."""
+        for idx in range(len(self._ace_devices)):
+            for slot, gate in enumerate(
+                    self._gate_status_per_ace.get(idx) or []):
+                uid = self._slot_read_uid(idx, slot)
+                sku = self._slot_read_sku_raw(idx, slot)
+                if gate == GATE_AVAILABLE and codes & {
+                        self._sku_canon(uid), self._sku_canon(sku),
+                        self._sku_canon(self._slot_tray_code(idx, slot,
+                                                             uid))}:
+                    self._spool_bind_tag_codes(idx, slot, uid, sku)
+        for head in list(self._head_tag_seen):
+            here = [c for c in (self._head_tag_uid.get(head),
+                                self._head_tag_seen.get(head)) if c]
+            if codes & {self._sku_canon(c) for c in here}:
+                self._spool_bind_head_codes(head, here)
+
+    def _spool_drop_codes(self, sid, codes):
+        """Take these canonical codes off a spool; returns them as they were
+        written there."""
+        spool = self._spools[sid]
+        have = [x.strip() for x in str(spool.get('sku') or '').split(',')
+                if x.strip()]
+        gone = [x for x in have if self._sku_canon(x) in codes]
+        spool['sku'] = ','.join(x for x in have if x not in gone)
+        rolls = {k: v for k, v in (spool.pop('rolls', None) or {}).items()
+                 if self._sku_canon(k) not in codes}
+        if rolls:
+            spool['rolls'] = rolls
+        return gone
+
+    def _spool_release_removed(self, sid, gone):
+        """Codes were taken off a spool: a card that has one of them is not
+        this spool, so it may not stay bound where that card sits. Else the
+        next read gives the code back (a bound spool without a code learns
+        the one at its slot) and the filament is booked on it until then."""
+        gone = {self._sku_canon(c) for c in gone}
+        left = set(self._sku_codes((self._spools.get(sid) or {}).get('sku')))
+        why = 'its tag code was removed'
+        for key in [k for k, v in self._spool_binding.items()
+                    if str(v) == sid]:
+            try:
+                if key.startswith('h'):
+                    head = int(key[1:])
+                    here = {self._sku_canon(c) for c in (
+                        self._head_tag_uid.get(head),
+                        self._head_tag_seen.get(head))}
+                    if here & gone and not here & left:
+                        self._spool_release_head(head, why)
+                    continue
+                idx, slot = (int(x) for x in key.split('_'))
+                uid = self._slot_read_uid(idx, slot)
+                here = {self._sku_canon(c) for c in (
+                    uid, self._slot_read_sku(idx, slot),
+                    self._slot_tray_code(idx, slot, uid),
+                    self._slot_link_code(idx, slot, uid))}
+                if here & gone and not here & left:
+                    self._spool_release_slot(idx, slot, why)
+            except Exception as e:
+                logging.info('[multiACE] [spool] release of %s after a tag '
+                             'removal failed (ignored): %s' % (key, e))
+
+    def _same_roll_or_refuse(self, gcmd, uid):
+        """UID=<card number> in ADD and ASSIGN: the card the user saw when
+        the window was opened, NONE for no card. Refused when another one is
+        there by now, else the wrong roll would get the spool."""
+        want = gcmd.get('UID', None)
+        if want is None:
+            return
+        want = want.replace(':', '').strip()
+        want = '' if want.upper() == 'NONE' else want
+        if self._sku_canon(want) != self._sku_canon(uid):
+            raise self._ace_error(gcmd, self._t('msg.spool_roll_changed'),
+                                  code=200)
+
     def cmd_ACE_SPOOL_ADD(self, gcmd):
         sid = str(self._spool_next_id)
         self._spool_next_id += 1
@@ -1699,14 +2071,17 @@ class SpoolMixin:
         # taken (the second factory spool of an article) gets a suffix, and
         # the user is told what that costs: the tag still reads the ORIGINAL
         # code, so this entry can never be recognised automatically.
-        spool['sku'], _sku_suffixed = self._spool_unique_sku(spool['sku'])
+        spool['sku'], _sku_suffixed = self._spool_unique_sku(
+            spool['sku'], linked=bool(spool['spoolman_id']))
         w = gcmd.get_float('WEIGHT', None, minval=0., maxval=10000.)
         if w is not None:
             spool['weight_g'] = round(w, 1)
             spool['weight_initial_g'] = round(w, 1)
-        d = gcmd.get_float('DENSITY', None, minval=0.5, maxval=3.0)
+        d = gcmd.get_float('DENSITY', None, minval=SPOOL_DENSITY_RANGE[0],
+                           maxval=SPOOL_DENSITY_RANGE[1])
         if d is not None:
             spool['density'] = d
+        self._spool_numbers(gcmd, spool)
         # Bind target read BEFORE the entry is stored: a refused HEAD= must
         # not leave a created-but-unbound spool behind the error.
         a = gcmd.get_int('ACE', None, minval=0, maxval=3)
@@ -1715,6 +2090,10 @@ class SpoolMixin:
         if h is not None and self.head_uses_ace(h):
             raise self._ace_error(gcmd, self._t(
                 'msg.spool_head_not_feeder', head=self._disp(h)), code=200)
+        if a is not None and sl is not None:
+            self._same_roll_or_refuse(gcmd, self._slot_read_uid(a, sl))
+        elif h is not None:
+            self._same_roll_or_refuse(gcmd, self._head_tag_uid.get(h, ''))
         # The card UID read at that slot is the per-chip key: carry it next
         # to the tag SKU, so the spool binds by either from then on (V1 and
         # V2 alike). Not when another spool already lists it.
@@ -1726,6 +2105,10 @@ class SpoolMixin:
                 spool['sku'] = (('%s,%s' % (spool['sku'], _uid))
                                 if spool['sku'] else _uid)
         self._spools[sid] = spool
+        if (a is not None and sl is not None
+                and self._sku_canon(_uid) in self._sku_codes(spool['sku'])):
+            self._spool_learn_tray(spool, _uid,
+                                   self._slot_tray_code(a, sl, _uid))
         logging.info('[multiACE] [spool] added #%s (%s) sku=%r%s', sid,
                      self._spool_label(spool), spool['sku'],
                      (' bound to MMU %d slot %d' % (a, sl))
@@ -1800,9 +2183,12 @@ class SpoolMixin:
             if spool.get('weight_initial_g') is None:
                 spool['weight_initial_g'] = round(w, 1)
             _user_edit = True
-        d = gcmd.get_float('DENSITY', None, minval=0.5, maxval=3.0)
+        d = gcmd.get_float('DENSITY', None, minval=SPOOL_DENSITY_RANGE[0],
+                           maxval=SPOOL_DENSITY_RANGE[1])
         if d is not None:
             spool['density'] = d
+            _user_edit = True
+        if self._spool_numbers(gcmd, spool):
             _user_edit = True
         if gcmd.get_int('RESET_USED', 0):
             spool['used_mm'] = 0.
@@ -1923,19 +2309,21 @@ class SpoolMixin:
         except (IOError, OSError, ValueError) as e:
             raise self._ace_error(
                 gcmd, 'Cannot read spool table %s: %s' % (path, e), code=200)
-        src = data.get('spools')
+        src = data.get('spools') if isinstance(data, dict) else None
         if not isinstance(src, dict):
             raise self._ace_error(
                 gcmd, 'No spool table in %s (expected a "spools" object)'
                       % path, code=200)
         if mode == 'replace':
-            self._spools = {str(k): dict(v) for k, v in src.items()
-                            if isinstance(v, dict)}
+            self._spools = {str(k): self._spool_row(v)
+                            for k, v in src.items() if isinstance(v, dict)}
+            bound, first = data.get('binding'), data.get('next_id')
             self._spool_binding = {
-                str(k): str(v) for k, v in (data.get('binding') or {}).items()
+                str(k): str(v) for k, v in (
+                    bound if isinstance(bound, dict) else {}).items()
                 if str(v) in self._spools}
             self._spool_next_id = max(
-                [int(data.get('next_id', 1))]
+                [first if isinstance(first, int) else 1]
                 + [int(k) + 1 for k in self._spools if str(k).isdigit()])
             n = len(self._spools)
             upd = 0
@@ -1955,6 +2343,9 @@ class SpoolMixin:
                                 if str(kv[0]).isdigit() else 0):
                 if not isinstance(v, dict):
                     continue
+                if 'sku' in v or 'rolls' in v:
+                    clean = self._spool_row(v)
+                    v = {k: clean[k] for k in v if k in clean}
                 smid = str(v.get('spoolman_id') or '').strip()
                 if smid and smid in by_sm:
                     tgt = self._spools[by_sm[smid]]
@@ -2108,6 +2499,9 @@ class SpoolMixin:
         if sid not in self._spools:
             raise self._ace_error(gcmd, 'No spool #%s in the table' % sid,
                                   code=200)
+        self._same_roll_or_refuse(
+            gcmd, self._slot_read_uid(a, sl) if h is None
+            else self._head_tag_uid.get(h, ''))
         # A spool sitting in an OCCUPIED slot cannot be assigned elsewhere:
         # physically it is right there, and taking it out is what frees it
         # (the gate-empty release above). So this can only ever be a
@@ -2165,6 +2559,9 @@ class SpoolMixin:
                                  % (_uid, sid, _sp['sku']))
                     self.log_always('[multiACE] spool #%s: learned card '
                                     'UID %s' % (sid, _uid))
+                if h is None and _uid:
+                    self._spool_learn_tray(
+                        _sp, _uid, self._slot_tray_code(a, sl, _uid))
             except Exception as _e:
                 logging.info('[multiACE] [spool] UID learn skipped: %s'
                              % _e)

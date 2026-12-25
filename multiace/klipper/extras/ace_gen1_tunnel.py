@@ -57,6 +57,7 @@ import logging
 # are reused verbatim here instead of copied (one implementation, one set of
 # verified semantics). ace_rc522 imports only json/logging, so this is safe
 # both from Klipper and from the self-check's synthetic package.
+from . import ace_tag_formats as tag_formats
 from .ace_rc522 import AceTagReader
 
 # --- host contract (docs/GEN1_TAG_TUNNEL.md, REPORT-RC522-TUNNEL-EN.md) ----
@@ -460,8 +461,10 @@ class Gen1TagTunnel:
         Returns the identity dict or None. One 16-byte READ per 4 pages;
         stops at the first failed chunk (the record, when present, sits at
         the start of the user area). `userdata_complete` tells whether
-        every chunk was read, i.e. whether a missing record is a fact."""
+        every chunk was read, i.e. whether a missing record is a fact;
+        `userdata` keeps the bytes for the other formats."""
         data = bytearray()
+        self.userdata = b''
         page = OPENSPOOL_FIRST_PAGE
         self.userdata_complete = False
         while page <= OPENSPOOL_LAST_PAGE:
@@ -472,6 +475,7 @@ class Gen1TagTunnel:
             page += 4
         else:
             self.userdata_complete = True
+        self.userdata = bytes(data)
         return AceTagReader._openspool_decode(bytes(data)) if data else None
 
     def read_slot(self, slot, page=0, userdata=True, skip_uids=()):
@@ -481,7 +485,9 @@ class Gen1TagTunnel:
             {'slot', 'reader', 'page', 'data' (bytes), 'uid' (bare upper
              hex or ''), 'format' ('openspool' | 'anycubic' | 'ntag' |
              'unknown'), 'openspool' (dict or None), 'saved',
-             'userdata_complete' (all user pages read)}
+             'userdata_complete' (all user pages read), 'userdata' (those
+             bytes), 'tag_info' (extra fields or None)}
+        `format` is the id of a tag format file when one of those matched.
 
         `reader` is the RC522 channel (slot_channel(slot): 0,1,2,3 ->
         0,2,1,3), never the raw slot. `userdata` also reads the OpenSpool
@@ -552,15 +558,29 @@ class Gen1TagTunnel:
             out = {'slot': slot, 'reader': channel, 'page': page,
                    'data': data, 'uid': uid, 'format': fmt,
                    'openspool': None, 'saved': saved,
-                   'userdata_complete': False}
+                   'userdata_complete': False, 'userdata': b'',
+                   'tag_info': None}
             if (userdata and uid and page == 0
                     and len(data) >= 16 and data[12] == NTAG_CC_MAGIC):
                 op = self.read_openspool(channel)
                 out['userdata_complete'] = bool(
                     getattr(self, 'userdata_complete', False))
+                if out['userdata_complete']:
+                    out['userdata'] = getattr(self, 'userdata', b'')
                 if op:
                     out['openspool'] = op
                     out['format'] = 'openspool'
+                    out['tag_info'] = op.get('info')
+                elif out['userdata'][:2] == AceTagReader.ANY_MAGIC:
+                    out['format'] = 'anycubic'
+                    out['tag_info'] = (AceTagReader._anycubic_decode(
+                        out['userdata']) or {}).get('info')
+                elif out['userdata']:
+                    dec = tag_formats.decode(out['userdata'], uid,
+                                             tag_formats.current())
+                    if dec is not None:
+                        out['format'] = dec['format']
+                        out['tag_info'] = dec
             return out
         finally:
             self.release(saved)

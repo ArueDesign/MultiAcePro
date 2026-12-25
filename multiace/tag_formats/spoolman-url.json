@@ -1,0 +1,7 @@
+{
+  "schema": "tagformat/1",
+  "id": "spoolman-url",
+  "name": "Spoolman web address",
+  "spec": "https://github.com/Donkie/Spoolman",
+  "match": {"ndef": {"uri": "(?i)^https?://[^/]+/spool/show/(?P<spool_id>\\d+)/?$"}}
+}

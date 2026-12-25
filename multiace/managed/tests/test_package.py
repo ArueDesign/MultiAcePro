@@ -68,6 +68,12 @@ class PackageTests(unittest.TestCase):
             self.assertFalse(any(name.endswith("/uninstall_multiace.sh") for name in names))
             self.assertTrue(any(name.endswith("/klipper/extras/ace_gen1_tunnel.py") for name in names))
             self.assertTrue(any(name.endswith("/tools/post_process_virtual_toolheads.py") for name in names))
+            root = names and sorted(names)[0].split("/")[0]
+            # Next to klipper/, where ace_tag_formats.supplied_dir() looks.
+            for part in ("klipper/extras/ace_tag_formats.py",
+                         "tag_formats/json-generic.json",
+                         "tag_formats/data/tigertag_material.json"):
+                self.assertIn(root + "/" + part, names)
             self.assertFalse(any(name.endswith("/tools/multiace_update.sh") for name in names))
             self.assertTrue(any(name.endswith("/tools/merge_ace_cfg.py") for name in names))
             self.assertFalse(any("/deploy/" in name for name in names))

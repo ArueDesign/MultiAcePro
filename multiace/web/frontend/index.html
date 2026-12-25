@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="style-new.css">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="arue.css?v=7676960864">
+  <link rel="stylesheet" href="tags.css?v=036e25cc7e">
   <!-- Loading splash: visible from the first paint until app.js has the
        first printer state (hideSplash), so a reload - e.g. of a tab the
        browser discarded while it sat in the background - shows the logo
@@ -427,6 +428,7 @@
         <button type="button" class="ma-btn" @click="$ma.supportDone(version)">{{ t('ui.support.dismiss') }}</button>
       </div>
     </section>
+    <ma-tag-notice v-if="tab==='dashboard'"></ma-tag-notice>
     <section v-if="tab==='dashboard' && state.mode === 'normal'" class="normal-mode-hint">
       <h3>{{ t('ui.dashboard.normal_mode_title') }}</h3>
       <p>{{ t('ui.dashboard.normal_mode_msg') }}</p>
@@ -549,14 +551,14 @@
                   <span v-if="uiTheme === 'new'" class="nt-slot-img">
                     <span class="nt-slot-n">S{{ dispIdx(slot.idx) }}</span>
                     <span class="nt-slot-pct" v-if="slotGaugeLabel(ace.idx, slot)">{{ slotGaugeLabel(ace.idx, slot) }}</span>
-                    <span class="nt-spool"><i></i><span class="nt-core"><span class="nt-fill"
-                          :style="{'--p': slotGaugePct(ace.idx, slot), '--c': gaugeColor(slot.color)}"></span></span><i></i></span>
+                    <span class="nt-spool"><i></i><span class="nt-core"><span class="nt-fill" :class="{multi: $maTags.slotColors(ace.idx, slot).length > 1}"
+                          :style="{'--p': slotGaugePct(ace.idx, slot), '--c': gaugeColor(slot.color), '--cs': $maTags.split($maTags.slotColors(ace.idx, slot))}"></span></span><i></i></span>
                   </span>
                   <span class="slot-num">{{ dispIdx(slot.idx) }}</span>
                   <!-- Format on the tile only for a UID-only slot (nothing
                        else to show there); with an identity the picker
                        carries it. -->
-                  <em v-if="slot.tag_format && !slot.material && slot.state !== 'empty'" class="slot-fmt">{{ tagFormatLabel(slot.tag_format) }}</em>
+                  <em v-if="slot.tag_format && !slot.material && slot.state !== 'empty'" class="slot-fmt">{{ $maTags.format(slot) }}</em>
                   <em v-if="slot.material">{{ slot.material }}</em>
                   <em v-else-if="slot.state === 'empty'" class="empty-label">{{ t('ui.common.empty') }}</em>
                   <em v-else-if="slot.state === 'nosensor'" class="empty-label">{{ t('ui.common.no_sensor') }}</em>
@@ -580,6 +582,7 @@
                       :class="spoolBadgeCls(spoolForSlot(ace.idx, slot.idx))"
                       :title="spoolTitle(spoolForSlot(ace.idx, slot.idx))">{{
                       spoolBadgeLabel(spoolForSlot(ace.idx, slot.idx)) }}</em>
+                  <em v-else-if="$maTags.isNew(ace, slot)" class="src-badge mt-new" :title="slot.uid">{{ t('ui.tags.new_badge') }}</em>
                   <em v-else-if="slot.material && sourceLabel(slot.source)"
                       class="src-badge" :class="'src-' + slot.source">{{ sourceLabel(slot.source) }}</em>
                   <!-- UID-only read (MIFARE etc.): no identity, no spool
@@ -792,7 +795,7 @@
             <p class="meta meta-empty" v-else>
               <span class="muted">{{ t('ui.common.empty') }}</span>
             </p>
-            <p class="meta meta-channel" v-if="t_.channel_state">
+            <p class="meta meta-channel" v-if="t_.channel_state && ((t_.channel_error && t_.channel_error !== 'ok') || t_.channel_state.endsWith('_fail'))">
               <code>{{ t_.channel_state }}</code>
               <span v-if="t_.channel_error && t_.channel_error !== 'ok'" class="error-inline">
                 · {{ t_.channel_error }}
@@ -2228,95 +2231,13 @@
           state.spoollink ? t('ui.spools.mode_spoollink') : t('ui.spools.mode_spoolman') }}</span>
       </h2>
       <p class="muted small">{{ t('ui.spools.hint') }}</p>
-      <!-- One row for everything: while adding it FILTERS the table live,
-           and it turns into the edit form for a row. Field order
-           follows the display: label, colour, material, vendor, subtype. -->
-      <!-- EDITOR only (pencil on a row) - v-show, not v-if: the picker
-           references the datalists inside, they must stay in the DOM. The
-           old always-visible form doubled as filter + creator; both roles
-           died in the tab redesign - the free-text
-           search below filters, the picker/Spoolman dialog creates. -->
-      <div class="spool-add" v-show="spoolEditId || spoolCreating">
-        <label>{{ t('ui.spools.label') }}
-          <input v-model="spoolForm.label" size="14">
-        </label>
-        <label>{{ t('ui.spools.color') }}
-          <!-- The text field is the source of truth (it may be EMPTY = no
-               colour set / no colour filter); the swatch only writes on a
-               real pick, so an untouched row filters on nothing. -->
-          <span class="spool-color-pick">
-            <input type="color" :value="spoolForm.color || '#000000'"
-                   @input="spoolForm.color = $event.target.value">
-            <input type="text" v-model="spoolForm.color" size="8" placeholder="#RRGGBB">
-            <!-- Explicit unset: the native swatch can only ever pick a
-                 colour, never withdraw one, so without this the colour
-                 filter could not be released again (short of clearing the
-                 whole row) - and while editing it could not be emptied. -->
-            <button v-if="spoolForm.color" class="spool-color-clear"
-                    @click="spoolForm.color = ''"
-                    :title="t('ui.spools.color_clear')">✕</button>
-                      <span class="swatches swatches-inline">
-              <button v-for="c in FILAMENT_SWATCHES" :key="c" type="button"
-                      class="swatch" :class="{sel: sameSwatch(spoolForm.color, c)}"
-                      :style="{background: c}" :title="c"
-                      @click="spoolForm.color = c"></button>
-              <button v-for="c in knownColors" :key="'k'+c" type="button"
-                      class="swatch" :class="{sel: sameSwatch(spoolForm.color, c)}"
-                      :style="{background: c}" :title="c"
-                      @click="spoolForm.color = c"></button>
-            </span>
-</span>
-        </label>
-        <label>{{ t('ui.spools.material') }}
-          <input v-model="spoolForm.material" list="spool-materials" size="9">
-          <datalist id="spool-materials">
-            <option v-for="m in spoolMaterials" :key="'sm-'+m" :value="m"></option>
-          </datalist>
-        </label>
-        <!-- Vendor/subtype are comboboxes: pick from the known list
-             (firmware DB + [ace_tipform] + what other spools use) or type
-             a new one - a spool may carry a brand the printer never ships. -->
-        <label>{{ t('ui.spools.vendor') }}
-          <input v-model="spoolForm.vendor" list="spool-vendors" size="12">
-          <datalist id="spool-vendors">
-            <option v-for="v in spoolVendors" :key="'sv-'+v" :value="v"></option>
-          </datalist>
-        </label>
-        <label>{{ t('ui.spools.subtype') }}
-          <input v-model="spoolForm.subtype" list="spool-subtypes" size="10">
-          <datalist id="spool-subtypes">
-            <option v-for="st in spoolSubtypes" :key="'ss-'+st" :value="st"></option>
-          </datalist>
-        </label>
-        <label>{{ t('ui.spools.weight') }}
-          <input v-model="spoolForm.weight" type="number" min="0" max="10000"
-                 size="6" list="spool-weights">
-          <!-- The usual net spool sizes as suggestions, LARGEST FIRST: a
-               fresh spool is the common case, so 1000 should not be the last
-               entry. The field stays free text - a partly used spool weighs
-               anything. Lives in this section (v-show, always in the DOM) so
-               the slot picker can reference the same list. -->
-          <datalist id="spool-weights">
-            <option value="1000"></option><option value="750"></option>
-            <option value="500"></option><option value="250"></option>
-          </datalist>
-        </label>
-        <!-- RFID tag: the SKU written on the spool's tag. Whatever a writer
-             app can put there is enough - it only has to be unique; material,
-             sub-type and vendor come from THIS row. A leading '#' is fine
-             (and stripped before it goes into gcode). -->
-        <label>{{ t('ui.spools.sku') }}
-          <input v-model="spoolForm.sku" size="16" :placeholder="t('ui.spools.sku_ph')">
-        </label>
-        <button @click="spoolSave()" :disabled="spoolAddBusy">{{ t('ui.common.save') }}</button>
-        <button @click="spoolFormClear()">{{ t('ui.common.cancel') }}</button>
-      </div>
       <!-- The table's free-text search belongs to the LOCAL world only
            - with Spoolman connected the ONE search is
            the Spoolman search below, and the table is just the small
            what-sits-in-the-printer cache. The filter itself is also
            world-gated in spoolListShown, so a query typed in local mode
            cannot keep filtering invisibly after a world switch. -->
+      <ma-tag-conflicts v-if="tab==='spools' && spoolmanConnected && !smPick"></ma-tag-conflicts>
       <div class="spool-toolbar" v-if="!spoolmanConnected">
         <input v-model="spoolQuery" class="spool-query"
                :placeholder="t('ui.spools.search_ph')">
@@ -2387,7 +2308,7 @@
           <th class="spool-th-sort" :class="{active: spoolSort === 'label'}"
               @click="spoolSort = 'label'">{{ t('ui.spools.label') }}</th>
           <th class="spool-th-sort" :class="{active: spoolSort === 'sku'}"
-              @click="spoolSort = 'sku'">{{ t('ui.spools.sku') }}</th>
+              @click="spoolSort = 'sku'">{{ t('ui.tags.codes') }}</th>
           <th class="spool-th-sort" :class="{active: spoolSort === 'weight'}"
               @click="spoolSort = 'weight'">{{ t('ui.spools.remaining') }}</th>
           <th class="spool-th-sort" :class="{active: spoolSort === 'assigned'}"
@@ -2396,10 +2317,9 @@
         <!-- No id column: the internal number is bookkeeping, not identity
              - a Spoolman row identifies via its SM badge,
              a local one via label/colour. -->
-        <tr v-for="sp in spoolListShown()" :key="'spool-' + sp.id"
-            :class="{editing: spoolEditId === sp.id}">
-          <td v-if="uiTheme === 'new'" class="nt-sp-g"><span class="nt-spool nt-spool-mini"><i></i><span class="nt-core"><span class="nt-fill"
-                :style="{'--p': spoolPct(sp) === null ? 100 : spoolPct(sp), '--c': gaugeColor(sp.color ? '#' + String(sp.color).replace('#', '') : '')}"></span></span><i></i></span></td>
+        <tr v-for="sp in spoolListShown()" :key="'spool-' + sp.id">
+          <td v-if="uiTheme === 'new'" class="nt-sp-g"><span class="nt-spool nt-spool-mini"><i></i><span class="nt-core"><span class="nt-fill" :class="{multi: $maTags.spoolColors(sp).length > 1}"
+                :style="{'--p': spoolPct(sp) === null ? 100 : spoolPct(sp), '--c': gaugeColor(sp.color ? '#' + String(sp.color).replace('#', '') : ''), '--cs': $maTags.split($maTags.spoolColors(sp))}"></span></span><i></i></span></td>
           <td><span v-if="sp.spoolman_id"
                 class="spool-sm" :title="t('ui.spools.spoolman_id')">SM{{ sp.spoolman_id }}</span>
             <span class="spool-dot" v-if="sp.color"
@@ -2407,11 +2327,9 @@
             <span v-if="sp.label">{{ sp.label }}</span>
             <span class="muted small" v-if="spoolDetails(sp)">{{ sp.label && uiTheme !== 'new' ? ' · ' : '' }}{{ spoolDetails(sp) }}</span>
           </td>
-          <!-- The tag id in full, as its OWN column since it became
-               sortable: which spool carries which tag is exactly what you
-               need when writing or re-writing tags. -->
-          <td class="spool-sku-cell"><span class="spool-sku" v-if="sp.sku"
-                :title="t('ui.spools.sku')">{{ sp.sku }}</span></td>
+          <!-- One chip per tag code: which spool carries which tag is exactly
+               what you need when writing or re-writing tags. -->
+          <td class="spool-sku-cell"><ma-tag-chips :sp="sp"></ma-tag-chips></td>
           <td class="nt-sp-w">{{ spoolWeightLabel(sp) || '-' }}<span v-if="uiTheme === 'new' && spoolPct(sp) !== null"
                 class="nt-sp-bar"><span :style="{width: spoolPct(sp) + '%', background: gaugeColor(sp.color ? '#' + String(sp.color).replace('#', '') : '')}"></span></span></td>
           <td>
@@ -2475,6 +2393,7 @@
           {{ t('ui.spools.spoolman_sync') }}</button>
         <span class="muted small">{{ spoolmanStatusText }}</span>
       </div>
+      <ma-tag-formats v-if="tab==='spools'"></ma-tag-formats>
     </section>
 
     <section v-show="tab==='config'" class="nt-config-tab">
@@ -3547,6 +3466,7 @@ reboot</pre>
                 :title="t('ui.common.cancel')">✕</button>
       </h3>
       <p v-if="headRfidNote" class="muted picker-note">{{ headRfidNote }}</p>
+      <ma-tag-picker></ma-tag-picker>
       <!-- picker-form: own column widths. The page's 200px label column eats
            most of a 500px dialog, which left the controls narrow and pushed
            to the right edge. -->
@@ -3554,18 +3474,22 @@ reboot</pre>
         <div class="config-row">
           <label>{{ t('ui.dialog.picker_material') }}</label>
           <select v-model="picker.material" @change="pickerTouch()">
+            <option v-if="!picker.material" value="" disabled>{{ t('ui.tags.choose') }}</option>
+            <option v-if="picker.material && !pickerMaterials.includes(picker.material)" :value="picker.material">{{ picker.material }}</option>
             <option v-for="m in pickerMaterials" :key="m" :value="m">{{ m }}</option>
           </select>
         </div>
         <div class="config-row">
           <label>{{ t('ui.dialog.picker_vendor') }}</label>
           <select v-model="picker.vendor" @change="pickerTouch()">
+            <option v-if="!picker.vendor" value="" disabled>{{ t('ui.tags.choose') }}</option>
             <option v-for="vn in pickerVendors" :key="vn" :value="vn">{{ vn }}</option>
           </select>
         </div>
         <div class="config-row">
           <label>{{ t('ui.dialog.picker_subtype') }}</label>
           <select v-model="picker.subtype" @change="pickerTouch()">
+            <option v-if="!picker.subtype" value="" disabled>{{ t('ui.tags.choose') }}</option>
             <option v-for="s in currentSubtypes" :key="s" :value="s">{{ s }}</option>
           </select>
         </div>
@@ -3675,7 +3599,7 @@ reboot</pre>
         </div>
         <div class="config-row" v-if="uiTheme !== 'new'">
           <label>{{ t('ui.dialog.picker_color') }}</label>
-          <input type="color" v-model="picker.color" class="picker-short picker-color" @input="pickerTouch()">
+          <input type="color" :value="picker.color || '#000000'" class="picker-short picker-color" @input="picker.color = $event.target.value; pickerTouch()">
         </div>
         <div class="config-row" v-if="uiTheme !== 'new'">
           <label>{{ t('ui.dialog.picker_swatches') }}</label>
@@ -3701,17 +3625,17 @@ reboot</pre>
            colours as named chips. -->
       <div v-if="uiTheme === 'new'" class="nt-color">
         <div class="nt-color-top">
-          <label class="nt-color-big" :style="{background: picker.color}">
-            <input type="color" v-model="picker.color" @input="pickerTouch()">
+          <label class="nt-color-big" :class="{none: !picker.color}" :style="picker.color ? {background: picker.color} : {}">
+            <input type="color" :value="picker.color || '#000000'" :aria-label="t('ui.dialog.picker_color')" @input="picker.color = $event.target.value; pickerTouch()">
           </label>
           <div class="nt-field">
             <span class="nt-lbl">{{ t('ui.dialog.picker_color') }}</span>
-            <input class="nt-hex" :value="(picker.color || '').toUpperCase()"
+            <input class="nt-hex" :value="(picker.color || '').toUpperCase()" :placeholder="t('ui.tags.choose')" :aria-label="t('ui.dialog.picker_color')"
                    maxlength="7" spellcheck="false"
                    @input="pickerHexInput($event.target.value)">
           </div>
           <label class="nt-own-color">
-            <input type="color" v-model="picker.color" @input="pickerTouch()">
+            <input type="color" :value="picker.color || '#000000'" :aria-label="t('ui.dialog.nt_own_color')" @input="picker.color = $event.target.value; pickerTouch()">
             <span class="nt-rainbow"></span>{{ t('ui.dialog.nt_own_color') }}
           </label>
         </div>
@@ -3756,9 +3680,10 @@ reboot</pre>
       </div>
       <div class="row nt-dlg-foot">
         <button class="nt-cancel" @click="closePicker">{{ t('ui.common.cancel') }}</button>
-        <button @click="savePicker(false)" class="primary nt-main">{{ t('ui.dialog.picker_save') }}</button>
+        <p v-if="pickerIncomplete" class="mt-need">{{ t('ui.tags.need_both') }}</p>
+        <button @click="savePicker(false)" class="primary nt-main" :disabled="pickerIncomplete">{{ t('ui.dialog.picker_save') }}</button>
         <button v-if="picker.head === null || picker.head === undefined" class="nt-second"
-                @click="savePicker(true)" :disabled="isToolheadOccupied(picker.ace, picker.slot) || ((picker.head === null || picker.head === undefined) && slotHeadHasNoAce(picker.slot))">{{ t('ui.dialog.picker_load_after') }}</button>
+                @click="savePicker(true)" :disabled="pickerIncomplete || isToolheadOccupied(picker.ace, picker.slot) || ((picker.head === null || picker.head === undefined) && slotHeadHasNoAce(picker.slot))">{{ t('ui.dialog.picker_load_after') }}</button>
         <!-- Write the picked identity onto the physical tag as OpenSpool.
              Slot target only (a head has no ACE tag); needs ACE2-Open firmware and
              a spool at the gate. -->
@@ -3871,10 +3796,12 @@ reboot</pre>
       </div>
     </div>
   </div>
+  <ma-tag-windows></ma-tag-windows>
   <div v-if="confirmDialog.show" class="overlay overlay-top" @click.self="cancelConfirm">
-    <div class="dialog nt-confirm">
-      <h3>{{ confirmDialog.title }}</h3>
-      <p v-html="confirmDialog.message"></p>
+    <div class="dialog nt-confirm" ref="confirmBox" role="alertdialog" aria-modal="true" tabindex="-1"
+         aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h3 id="confirm-title">{{ confirmDialog.title }}</h3>
+      <p id="confirm-text" v-html="confirmDialog.message"></p>
       <label v-if="confirmDialog.checkboxLabel" class="dialog-checkbox">
         <input type="checkbox" v-model="confirmDialog.checkboxChecked">
         <span>{{ confirmDialog.checkboxLabel }}</span>
@@ -3882,8 +3809,8 @@ reboot</pre>
       <!-- Optional input. Enter confirms, but okConfirm re-checks the
            validation itself so a blocked value cannot slip through it. -->
       <div v-if="confirmDialog.inputLabel" class="dialog-input">
-        <label>{{ confirmDialog.inputLabel }}</label>
-        <input v-model="confirmDialog.inputValue" type="text"
+        <label for="confirm-input">{{ confirmDialog.inputLabel }}</label>
+        <input id="confirm-input" v-model="confirmDialog.inputValue" type="text"
                :class="{invalid: !!confirmInputError}"
                @keyup.enter="okConfirm" @focus="$event.target.select()">
         <div v-if="confirmInputError" class="dialog-input-err">{{ confirmInputError }}</div>
@@ -4891,6 +4818,7 @@ reboot</pre>
 <script src="vendor/vue.global.prod.js"></script>
 <script src="gcode_preview.js"></script>
 <script src="arue-ui.js?v=4e7d43af5f"></script>
+<script src="tags.js?v=57062d5203"></script>
 <script src="app.js"></script>
 </body>
 </html>

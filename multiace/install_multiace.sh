@@ -139,6 +139,8 @@ for f in \
     "klipper/extras/ace_bg_swap.py" \
     "klipper/extras/ace_tipform.py" \
     "klipper/extras/ace_rc522.py" \
+    "klipper/extras/ace_tag_formats.py" \
+    "tag_formats/json-generic.json" \
     "klipper/extras/ace_gen1_tunnel.py" \
     "klipper/extras/ace_resistance.py" \
     "klipper/extras/ace_display.py" \
@@ -235,6 +237,17 @@ cp "$INSTALL_DIR/klipper/extras/ace_tipform.py" "$EXTRAS_DIR/ace_tipform.py"
 # RC522 tag line - helper module imported lazily by ace.py; used only on
 # units running the ACE2-Open firmware.
 cp "$INSTALL_DIR/klipper/extras/ace_rc522.py" "$EXTRAS_DIR/ace_rc522.py"
+# Tag formats: the decoder and the shipped format files next to it. The
+# folder is replaced as a whole, so a format dropped from a release does not
+# stay behind. The user's own formats are in $MULTIACE_DIR/tag_formats and
+# are never touched here.
+cp "$INSTALL_DIR/klipper/extras/ace_tag_formats.py" "$EXTRAS_DIR/ace_tag_formats.py"
+TAG_DATA="$EXTRAS_DIR/ace_tag_formats_data"
+rm -rf "$TAG_DATA"
+mkdir -p "$TAG_DATA"
+cp -R "$INSTALL_DIR/tag_formats/." "$TAG_DATA/"
+find "$TAG_DATA" -type d -exec chmod 755 {} \;
+find "$TAG_DATA" -type f -exec chmod 644 {} \;
 # Gen 1 tag tunnel - helper module imported lazily by ace.py; used only on
 # ACE Pro units with the tunnel firmware and [ace] gen1_tag_tunnel on.
 cp "$INSTALL_DIR/klipper/extras/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_gen1_tunnel.py"
@@ -257,7 +270,7 @@ cp "$INSTALL_DIR/klipper/extras/ace_drivers.py" "$EXTRAS_DIR/ace_drivers.py"
 cp "$INSTALL_DIR/klipper/extras/ace.py" "$EXTRAS_DIR/ace.py.new" \
     && mv -f "$EXTRAS_DIR/ace.py.new" "$EXTRAS_DIR/ace.py" \
     || { rm -f "$EXTRAS_DIR/ace.py.new"; log "ERROR: ace.py could not be copied"; exit 1; }
-chmod 644 "$EXTRAS_DIR/ace.py" "$EXTRAS_DIR/ace_macro_layout.py" "$EXTRAS_DIR/ace_protocol.py" "$EXTRAS_DIR/ace_protocol_v1.py" "$EXTRAS_DIR/ace_protocol_v2.py" "$EXTRAS_DIR/ace_protocol_cfs.py" "$EXTRAS_DIR/ace_protocol_ace2k.py" "$EXTRAS_DIR/filament_feed_ace.py" "$EXTRAS_DIR/filament_switch_sensor_ace.py" "$EXTRAS_DIR/ace_bg_swap.py" "$EXTRAS_DIR/ace_tipform.py" "$EXTRAS_DIR/ace_rc522.py" "$EXTRAS_DIR/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_resistance.py" "$EXTRAS_DIR/ace_display.py" "$EXTRAS_DIR/ace_spool.py" "$EXTRAS_DIR/ace_swap.py" "$EXTRAS_DIR/ace_settings.py" "$EXTRAS_DIR/ace_unit.py" "$EXTRAS_DIR/ace_drivers.py" "$EXTRAS_DIR/ace_bus_v2.py"
+chmod 644 "$EXTRAS_DIR/ace.py" "$EXTRAS_DIR/ace_macro_layout.py" "$EXTRAS_DIR/ace_protocol.py" "$EXTRAS_DIR/ace_protocol_v1.py" "$EXTRAS_DIR/ace_protocol_v2.py" "$EXTRAS_DIR/ace_protocol_cfs.py" "$EXTRAS_DIR/ace_protocol_ace2k.py" "$EXTRAS_DIR/filament_feed_ace.py" "$EXTRAS_DIR/filament_switch_sensor_ace.py" "$EXTRAS_DIR/ace_bg_swap.py" "$EXTRAS_DIR/ace_tipform.py" "$EXTRAS_DIR/ace_rc522.py" "$EXTRAS_DIR/ace_tag_formats.py" "$EXTRAS_DIR/ace_gen1_tunnel.py" "$EXTRAS_DIR/ace_resistance.py" "$EXTRAS_DIR/ace_display.py" "$EXTRAS_DIR/ace_spool.py" "$EXTRAS_DIR/ace_swap.py" "$EXTRAS_DIR/ace_settings.py" "$EXTRAS_DIR/ace_unit.py" "$EXTRAS_DIR/ace_drivers.py" "$EXTRAS_DIR/ace_bus_v2.py"
 log "  Klipper extras installed"
 cp "$INSTALL_DIR/klipper/kinematics/extruder_ace.py" "$KINEMATICS_DIR/extruder_ace.py"
 chmod 644 "$KINEMATICS_DIR/extruder_ace.py"
@@ -361,7 +374,7 @@ else
     chmod 644 "$ACTIVE_CFG"
     log "  ace.cfg installed"
 fi
-mkdir -p "$MULTIACE_DIR"
+mkdir -p "$MULTIACE_DIR" "$MULTIACE_DIR/tag_formats"
 cp "$INSTALL_DIR/config/extended/multiace/ace_mode_switch.sh" "$MULTIACE_DIR/ace_mode_switch.sh"
 chmod +x "$MULTIACE_DIR/ace_mode_switch.sh"
 if [ ! -f "$MULTIACE_DIR/ace_vars.cfg" ]; then
@@ -527,6 +540,16 @@ verify_match "$INSTALL_DIR/klipper/extras/ace_protocol_cfs.py" \
              "$EXTRAS_DIR/ace_protocol_cfs.py" "ace_protocol_cfs.py"
 verify_match "$INSTALL_DIR/klipper/extras/ace_protocol_ace2k.py" \
              "$EXTRAS_DIR/ace_protocol_ace2k.py" "ace_protocol_ace2k.py"
+verify_match "$INSTALL_DIR/klipper/extras/ace_rc522.py" \
+             "$EXTRAS_DIR/ace_rc522.py" "ace_rc522.py"
+verify_match "$INSTALL_DIR/klipper/extras/ace_spool.py" \
+             "$EXTRAS_DIR/ace_spool.py" "ace_spool.py"
+verify_match "$INSTALL_DIR/klipper/extras/ace_tag_formats.py" \
+             "$EXTRAS_DIR/ace_tag_formats.py" "ace_tag_formats.py"
+for _src in "$INSTALL_DIR"/tag_formats/*.json "$INSTALL_DIR"/tag_formats/data/*.json; do
+    _name="${_src#"$INSTALL_DIR"/tag_formats/}"
+    verify_match "$_src" "$TAG_DATA/$_name" "tag format $_name"
+done
 verify_match "$INSTALL_DIR/klipper/extras/filament_feed_ace.py" \
              "$EXTRAS_DIR/filament_feed_ace.py" "filament_feed_ace.py"
 verify_match "$INSTALL_DIR/klipper/extras/filament_switch_sensor_ace.py" \
@@ -791,6 +814,7 @@ if [ -d "$DATA_DIR" ]; then
                 "$EXTRAS_DIR"/filament_feed_ace.py \
                 "$EXTRAS_DIR"/filament_switch_sensor_ace.py \
                 2>>"$LOGFILE" || true
+            chown -R "$DATA_OWNER" "$TAG_DATA" 2>>"$LOGFILE" || true
         fi
         if [ -d "$KINEMATICS_DIR" ]; then
             chown "$DATA_OWNER" "$KINEMATICS_DIR" 2>>"$LOGFILE" || true

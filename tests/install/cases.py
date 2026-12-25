@@ -257,6 +257,39 @@ def settings_kept():
     check("'Overture'" in read(EXT + "/multiace/ace_vars.cfg"), "the spool list is kept")
     check("PETG" in read(EXT + "/multiace/slot_overrides.json"), "the slot labels are kept")
 
+def formats_installed():
+    """The tag format decoder with exactly the supplied files, readable for
+    Klipper, and loadable from where they were put."""
+    def tree(top):
+        return {os.path.relpath(os.path.join(b, n), top): open(os.path.join(b, n), "rb").read()
+                for b, _, names in os.walk(top) for n in names}
+    data = EXTRAS + "/ace_tag_formats_data"
+    check(tree(data) == tree(SRC + "/multiace/tag_formats"), "the supplied tag formats are installed", str(sorted(tree(data))))
+    for base, _, names in os.walk(data):
+        for p, mode in [(base, 0o755)] + [(os.path.join(base, n), 0o644) for n in names]:
+            st = os.stat(p)
+            check(st.st_mode & 0o777 == mode and st.st_uid == 1234, "owner and mode of " + p, "%o %d" % (st.st_mode, st.st_uid))
+    check(os.stat(EXT + "/multiace/tag_formats").st_uid == 1234, "the folder for own formats belongs to lava")
+    r = subprocess.run(["python3", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ace_tag_formats as t; "
+                        "r = t.load([(t.supplied_dir(), 'builtin'), (sys.argv[2], 'user')]); print(r.status(), r.errors)",
+                        EXTRAS, EXT + "/multiace/tag_formats"], capture_output=True, text=True, cwd="/", user="lava")
+    n = len([x for x in os.listdir(SRC + "/multiace/tag_formats") if x.endswith(".json")])
+    own = os.path.exists(OWN_FORMAT)
+    check(r.returncode == 0 and "'count': %d, 'user': %d," % (n + own, own) in r.stdout and r.stdout.strip().endswith("[]"), "all of them load", r.stdout + r.stderr)
+
+OWN_FORMAT = EXT + "/multiace/tag_formats/my-own.json"
+SPOOLS = CONFIG + "/persistent/multiace_spools.json"
+
+def own_data():
+    """A tag format and a spool list of the user."""
+    fmt = json.loads(read(SRC + "/multiace/tag_formats/json-generic.json"))
+    write(OWN_FORMAT, json.dumps(dict(fmt, id="my-own", name="mine")))
+    write(SPOOLS, '{"spools": {"1": {"brand": "Overture"}}}')
+
+def own_data_kept(what):
+    check(os.path.exists(OWN_FORMAT) and "mine" in read(OWN_FORMAT), what + ": the own tag format")
+    check(os.path.exists(SPOOLS) and "Overture" in read(SPOOLS), what + ": the spool list")
+
 def env(**extra):
     path = "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     if os.path.isdir("/bbox"): path = "/usr/local/bin:/bbox:" + path
@@ -393,17 +426,28 @@ def fresh():
     check(int(p[0].split()[1], 16) & ((1 << 14) | 1) == 0, "the page server can be stopped by a signal", str(p))
     if os.path.exists(SRC + "/multiace/tools/ace_firmware.py"):
         check(os.path.exists(WEB + "/tools/ace_firmware.py"), "the ACE firmware tool is installed")
+    formats_installed()
     print(out)
 
 @case
 def update():
     printer()
     installed("2.00")
+    own_data()
+    # A format that a release no longer has must not stay behind.
+    write(EXTRAS + "/ace_tag_formats_data/old-one.json", "{}")
     World.releases[PRO] = [archive()]
     rc, out = install()
     check(rc == 0 and "update from 2.00 to " + VERSION in out, "updated", out)
     check(version_installed() == VERSION, "the version is installed")
     settings_kept()
+    own_data_kept("after the update")
+    formats_installed()
+    names = tarfile.open(BACKUPS + "/" + os.listdir(BACKUPS)[0]).getnames()
+    for p in (OWN_FORMAT, SPOOLS):
+        check(os.path.realpath(p)[1:] in names, "the backup has " + p, str(names))
+    check(EXTRAS[1:] + "/ace_tag_formats.py" in names and EXTRAS[1:] + "/ace_tag_formats_data/old-one.json" in names,
+          "the backup has the supplied formats", str(names))
     check("[gcode_macro MY_OWN]" in out, "an own macro in ace.cfg that is not carried over is named", out)
     time.sleep(4)
     check(events() == ["klipper-restart"], "only Klipper is restarted", str(events()))
@@ -555,7 +599,7 @@ def truncated():
 def versions():
     """Never silently back to an older version."""
     printer()
-    installed("2.00.5")
+    installed("2.10.5")
     World.releases[PRO] = [archive(), archive("2.00")]
     out = refused(4, "OLDER")
     check("sh -s -- --yes" in out, "it says how to agree without a terminal", out)
@@ -573,12 +617,24 @@ def versions():
 @case
 def from_original_newer():
     printer()
-    installed("2.01-pre", original=True)
+    installed("2.11-pre", original=True)
     World.releases[PRO] = [archive()]
     out = refused(4, "newer than the multiACE this release is based on")
-    check("multiACE 2.01-pre by decay71" in out, "the original is recognised", out)
+    check("multiACE 2.11-pre by decay71" in out, "the original is recognised", out)
     rc, out = install("--yes")
     check(rc == 0 and version_installed() == VERSION, "switches with --yes", out)
+    settings_kept()
+
+@case
+def from_original_2011():
+    """The version this release is based on: older, no question."""
+    printer()
+    installed("2.01.1", original=True)
+    World.releases[PRO] = [archive()]
+    rc, out = install("--no-reboot")
+    check("multiACE 2.01.1 by decay71" in out, "the original is recognised", out)
+    check(rc == 0 and "switch from multiACE 2.01.1 to MultiAce Pro " + VERSION in out, "switches without a question", out)
+    check(version_installed() == VERSION, "MultiAce Pro is installed")
     settings_kept()
 
 @case
@@ -599,6 +655,18 @@ def from_original_and_back():
     check(len(os.listdir(BACKUPS)) == 2, "each step made a backup")
 
 @case
+def original_on_firmware_22():
+    printer()
+    installed(VERSION)
+    World.firmware = "2.2.0"
+    World.releases[ORIGINAL] = [archive("2.00", original=True)]
+    refused(1, "multiACE 2.00 does not support the printer's firmware 2.2.0", "--original", "--yes")
+    check(version_installed() == VERSION, "MultiAce Pro stays installed")
+    World.releases[ORIGINAL] = [archive("2.01.1", original=True)]
+    rc, out = install("--original", "--yes")
+    check(rc == 0 and version_installed() == "2.01.1", "a release that supports 2.2 is installed", out)
+
+@case
 def real_original():
     """With decay71's own release files, when a folder with them is given
     (MULTIACE_TEST_DOCKER_ARGS="-v FOLDER:/upstream:ro")."""
@@ -612,9 +680,8 @@ def real_original():
     installed("2.01.1", data=files["2.01.1"])
     World.releases[PRO] = [archive()]
     World.releases[ORIGINAL] = [("v" + v, d, hashlib.sha256(d).hexdigest() + "  x\n") for v, d in files.items()]
-    refused(4, "Your multiACE 2.01.1 is newer")
-    rc, out = install("--yes", "--no-reboot")
-    check(rc == 0 and version_installed() == VERSION, "2.01.1 to MultiAce Pro", out)
+    rc, out = install("--no-reboot")
+    check(rc == 0 and "switch from multiACE 2.01.1 to MultiAce Pro" in out and version_installed() == VERSION, "2.01.1 to MultiAce Pro without a question", out)
     settings_kept()
     time.sleep(2)
     rc, out = install("--original", "--yes")
@@ -821,6 +888,9 @@ def wrong_machine():
     printer()
     World.releases[PRO] = [archive()]
     World.firmware = "2.2.0"
+    rc, out = install("--check")
+    check(rc == 0 and "comes from multiACE 2.01.1. It was not tested by us" in out, "firmware 2.2 is supported, with a note", out)
+    World.firmware = "2.3.0"
     refused(1, "newer than this release supports", "--yes")
     rc, out = install("--check")
     check(rc == 1 and "Blocked" in out, "--check says it is blocked", out)
@@ -842,7 +912,10 @@ def wrong_machine():
 def uninstall():
     printer()
     installed(VERSION)
-    refused(4, "Remove multiACE", "--uninstall")
+    own_data()
+    write(CONFIG + "/persistent/multiace_tag_captures.json", "{}")
+    out = refused(4, "Remove multiACE", "--uninstall")
+    check("The spool list and your own tag formats stay on the printer" in out, "it says what stays", out)
     refused(4, "Stopped", "--uninstall", answer="n")
     World.objects = {"print_stats": {"state": "printing"}}
     refused(3, "is printing", "--uninstall", "--yes")
@@ -851,11 +924,20 @@ def uninstall():
     check(rc == 0 and wait_reboot(), "removed and restarted", out)
     check(read(EXTRAS + "/filament_feed.py") == "# stock extras/filament_feed\n", "the printer's own file is back")
     check(not os.path.exists(EXTRAS + "/ace.py") and not os.path.exists(WEB), "the program is gone")
+    left = [n for n in os.listdir(EXTRAS) if n.startswith("ace")]
+    check(not left, "no module and no supplied tag format is left", str(left))
+    own_data_kept("after the removal")
+    check(os.listdir(EXT + "/multiace") == ["tag_formats"], "only the own tag formats are left of the settings", str(os.listdir(EXT + "/multiace")))
+    check(not os.path.exists(CONFIG + "/persistent/multiace_tag_captures.json"), "raw tag data is gone")
+    for w in ("The spool list was kept", SPOOLS, "Your own tag formats were kept", EXT + "/multiace/tag_formats"):
+        check(w in out, "the output says: " + w, out)
+    os.unlink(OWN_FORMAT); os.unlink(SPOOLS)
     check("extended/ace.cfg" not in read(CONFIG + "/printer.cfg"), "the include is gone")
     check(os.path.exists("/oem/.debug") and "rm /oem/.debug && reboot" in out, "/oem/.debug stays and is named", out)
     check("The page answers" not in out, "the page is not promised", out)
     subprocess.run(["tar", "-xzf", BACKUPS + "/" + os.listdir(BACKUPS)[0], "-C", "/"], check=True, env=env())
     settings_kept()
+    own_data_kept("after unpacking the backup")
     check("extended/ace.cfg" in read(CONFIG + "/printer.cfg") and version_installed() == VERSION, "the backup brings all of it back")
 
 @case
@@ -1042,13 +1124,13 @@ def restart_remembered_after_print():
     rc, out = install()
     check(rc == 3 and "Klipper was not restarted" in out and events() == [], "held back", out)
     os.unlink("/tmp/print-now")
-    World.releases[PRO] = [archive("2.00.9"), archive()]
-    World.static = "v2.00.9"
+    World.releases[PRO] = [archive("2.10.9"), archive()]
+    World.static = "v2.10.9"
     r = subprocess.run(["bash", LAVA + "/multiace_update.sh", "apply"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                        env=env(MULTIACE_UPDATE_URL_BASE="http://127.0.0.1:8099/static", MULTIACE_WEB_PID="1"))
     check(r.returncode == 0 and "STATUS: klipper_restarted" in r.stdout and "STATUS: please_reboot_printer" in r.stdout,
           "the update button says that the restart is due", r.stdout + r.stderr)
-    World.releases[PRO] = [archive("2.00.9")]
+    World.releases[PRO] = [archive("2.10.9")]
     time.sleep(2)
     rc, out = install()
     check(rc == 0 and wait_reboot(), "the next run restarts the printer", out)
@@ -1118,12 +1200,13 @@ def version_compare():
             ("v2.00.1", "2.00.1", "same"), ("2.01-pre", "2.00.1", "newer"), ("2.01-pre", "2.01", "older"),
             ("2.01-pre2", "2.01-pre", "newer"), ("2.01.1", "2.00.1", "newer"), ("1.99.1", "2.00.1", "older"),
             ("1.27b", "2.00.1", "older"), ("1.30b-pre1", "1.30b", "older"), ("2.00.9", "2.00.10", "older"),
-            ("?", "2.00.1", "unknown"), ("2.00.1-pre", "2.00", "newer")]
+            ("?", "2.00.1", "unknown"), ("2.00.1-pre", "2.00", "newer"), ("2.01.1", "2.10.0", "older"),
+            ("2.9", "2.10.0", "older"), ("2.10", "2.10.0", "same"), ("2.10.0", "2.10.1", "older"), ("2.11-pre", "2.10.0", "newer")]
     for a, b, want in rows:
         r = subprocess.run(shell() + ["-c", '. /tmp/lib.sh; helper compare "$1" "$2"', "x", a, b],
                            capture_output=True, text=True, env=env())
         check(r.stdout.strip() == want, "%s against %s is %s" % (a, b, want), r.stdout + r.stderr)
-    for v, want in (("1.4.0", "ok"), ("1.3.9", "old"), ("2.1.2", "ok"), ("V2.1.0", "ok"), ("2.2.0", "new"), ("", "unknown")):
+    for v, want in (("1.4.0", "ok"), ("1.3.9", "old"), ("2.1.2", "ok"), ("V2.1.0", "ok"), ("2.2.0", "ok"), ("2.2.9", "ok"), ("2.3.0", "new"), ("", "unknown")):
         r = subprocess.run(shell() + ["-c", '. /tmp/lib.sh; helper firmware "$1" "$FW_MIN" "$FW_BELOW"', "x", v],
                            capture_output=True, text=True, env=env())
         check(r.stdout.strip() == want, "firmware %s is %s" % (v, want), r.stdout + r.stderr)
@@ -1141,16 +1224,16 @@ def page_updater():
     def set_version(v):
         write(EXTRAS + "/ace.py", re.sub(r'^MULTIACE_VERSION = .*$', 'MULTIACE_VERSION = "%s"' % v, read(EXTRAS + "/ace.py"), flags=re.M))
     for cur, lat, want in (("2.00", TAG, "update_available"), (VERSION, TAG, "STATUS: up_to_date"),
-                           ("2.01-pre", TAG, "newer_than"), ("2.01.1", TAG, "newer_than"),
+                           ("2.11-pre", TAG, "newer_than"), ("2.11", TAG, "newer_than"), ("2.01.1", TAG, "update_available"),
                            (VERSION, "v2.00", "newer_than"), ("2.01-pre", "v2.01", "update_available"),
                            ("2.00.9", "v2.00.10", "update_available"), ("1.30b", TAG, "update_available")):
         set_version(cur); World.static = lat
         rc, out = run("check")
         check(rc == 0 and want in out, "%s with release %s: %s" % (cur, lat, want), out)
     World.static = TAG
-    set_version("2.01-pre")
+    set_version("2.11-pre")
     rc, out = run("apply")
-    check(rc == 0 and "refusing_downgrade" in out and version_installed() == "2.01-pre", "no silent downgrade", out)
+    check(rc == 0 and "refusing_downgrade" in out and version_installed() == "2.11-pre", "no silent downgrade", out)
     set_version("2.00")
     before = snapshot()
     World.objects = {"print_stats": {"state": "printing"}}

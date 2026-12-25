@@ -303,6 +303,8 @@ const __maApp = createApp({
       quad_first: false,
       spools: {},
       spool_binding: {},
+      tag_formats: null,          // {count, user, errors, seq}; null = older backend
+      tag_capture_seq: 0,
       head_tag_seen: {},
       head_tag_uid: {},
       auto_dry_masters: [],
@@ -629,6 +631,8 @@ const __maApp = createApp({
       state.nozzle_keys = Array.isArray(s.nozzle_keys) ? s.nozzle_keys : [];
       state.spools = s.spools || {};
       state.spool_binding = s.spool_binding || {};
+      state.tag_formats = (s.tag_formats && typeof s.tag_formats === "object") ? s.tag_formats : null;
+      state.tag_capture_seq = Number(s.tag_capture_seq || 0);
       // Feeder-reader card per non-ACE head; the head picker's Read button
       // judges its result by this field.
       state.head_tag_seen = s.head_tag_seen || {};
@@ -2794,13 +2798,13 @@ const __maApp = createApp({
         await reloadState();
         if (picker.head !== null && picker.head !== undefined) {
           const headUid = (state.head_tag_uid || {})[String(picker.head)] || "";
-          const learn = _askLearnUid(id, headUid);
+          const learn = await _askLearnUid(id, headUid);
           const args = {HEAD: picker.head, ID: id};
           if (learn !== null) args.LEARN_UID = learn ? 1 : 0;
           await spoolMacro("ACE_SPOOL_ASSIGN", args);
         } else {
           const readSlot = _pickerSlot();
-          const learn = _askLearnUid(id, readSlot && readSlot.uid);
+          const learn = await _askLearnUid(id, readSlot && readSlot.uid);
           const args = {ACE: picker.ace, SLOT: picker.slot, ID: id};
           if (learn !== null) args.LEARN_UID = learn ? 1 : 0;
           await spoolMacro("ACE_SPOOL_ASSIGN", args);
@@ -3101,7 +3105,7 @@ const __maApp = createApp({
         if (key.startsWith("h")) {
           const head = Number(key.slice(1));
           const headUid = (state.head_tag_uid || {})[String(head)] || "";
-          const learn = _askLearnUid(id, headUid);
+          const learn = await _askLearnUid(id, headUid);
           const args = {HEAD: head, ID: id};
           if (learn !== null) args.LEARN_UID = learn ? 1 : 0;
           await spoolMacro("ACE_SPOOL_ASSIGN",
@@ -3151,9 +3155,10 @@ const __maApp = createApp({
     // state load; clicking the indicator re-checks by hand.
     const smPing = ref(null);
     const smPingInfo = ref("");
-    async function spoolmanPing() {
+    // `quiet` keeps the last answer on the page until the new one is there.
+    async function spoolmanPing(opts) {
       if (!spoolmanUrlSet.value) { smPing.value = null; return; }
-      smPing.value = null;
+      if (!opts || opts.quiet !== true) smPing.value = null;
       try {
         const r = await fetch(`${API}/spoolman/ping`);
         const j = await r.json().catch(() => ({}));
@@ -4023,14 +4028,6 @@ const __maApp = createApp({
     // ---- spool table ------------------------------------------------------
     // Klipper owns the table; every edit goes through gcode (/api/macro), the
     // UI never writes the file - one writer, no lost updates.
-    // Starts EMPTY on purpose: the row doubles as a live FILTER for the
-    // table while not editing, so pre-filled defaults would hide
-    // entries before the user typed anything. Add uses fallbacks instead.
-    // Colour empty as well: the swatch fills it on first interaction, so an
-    // untouched row filters on nothing. A new spool is NOT bound to a slot -
-    // binding happens in the row's slot dropdown or from the slot card.
-    const spoolForm = reactive({material: "", color: "", vendor: "",
-                               subtype: "", weight: "", label: "", sku: ""});
     // The RFID tag travels to Klipper as a gcode argument, and '#' TERMINATES
     // gcode arguments - so the marker '#' many users put in front of a
     // self-written tag must be stripped here. Harmless: the matcher compares
@@ -4044,14 +4041,20 @@ const __maApp = createApp({
     function _skuCanon(s) {
       return String(s || "").trim().replace(/^#+/, "").trim().toLowerCase();
     }
-    // Which spool already holds this code, or null. `exceptId` lets an EDIT
-    // keep its own code without reporting a collision with itself.
+    // Mirror of ace_spool.py _sku_codes: one spool may carry several codes,
+    // separated by commas.
+    function _skuCodes(s) {
+      return String(s || "").split(",").map(_skuCanon).filter(Boolean);
+    }
+    // Which spool already holds one of these codes, or null. `exceptId` lets
+    // an EDIT keep its own code without reporting a collision with itself.
     function _skuHolder(sku, exceptId) {
-      const want = _skuCanon(sku);
-      if (!want) return null;                    // no code = never a collision
+      const want = _skuCodes(sku);
+      if (!want.length) return null;             // no code = never a collision
       for (const [id, sp] of Object.entries(state.spools || {})) {
         if (exceptId != null && String(id) === String(exceptId)) continue;
-        if (_skuCanon(sp && sp.sku) === want) return id;
+        if (!spoolWorldOk(sp)) continue;         // a spool of the other list holds nothing
+        if (_skuCodes(sp && sp.sku).some(c => want.includes(c))) return id;
       }
       return null;
     }
@@ -4101,49 +4104,6 @@ const __maApp = createApp({
         });
       });
     }
-    // Option lists for the spool form. Same sources as the slot picker (the
-    // firmware filament DB via /api/materials + [ace_tipform] vendors), PLUS
-    // whatever the existing spools already use - so the lists GROW with the
-    // table instead of forcing free text for a vendor/subtype the printer
-    // does not ship.
-    function _mergeCase(base, extra) {
-      const out = [...base];
-      const low = new Set(out.map(x => String(x).toLowerCase()));
-      for (const e of extra) {
-        const v = String(e || "").trim();
-        if (v && !low.has(v.toLowerCase())) { out.push(v); low.add(v.toLowerCase()); }
-      }
-      return out;
-    }
-    const spoolMaterials = computed(() =>
-      _mergeCase(pickerMaterials.value,
-                 spoolList().map(sp => sp.material)));
-    const spoolVendors = computed(() => {
-      // No material chosen yet (the row is a filter then): offer the vendors
-      // of ALL materials instead of an empty list.
-      const byMat = spoolForm.material
-        ? (pickerDb.value[spoolForm.material] || {})
-        : Object.assign({}, ...Object.values(pickerDb.value || {}));
-      const base = Object.keys(byMat);
-      const withGeneric = base.includes("Generic")
-        ? ["Generic", ...base.filter(x => x !== "Generic")]
-        : ["Generic", ...base];
-      const mat = String(spoolForm.material || "").toUpperCase();
-      return _mergeCase(
-        _mergeCase(withGeneric, tipformVendorsByMaterial.value[mat] || []),
-        spoolList().filter(sp => !sp.material
-                           || sp.material === spoolForm.material)
-                   .map(sp => sp.vendor));
-    });
-    const spoolSubtypes = computed(() => {
-      const byVendor = spoolForm.material
-        ? (pickerDb.value[spoolForm.material] || {})
-        : Object.assign({}, ...Object.values(pickerDb.value || {}));
-      // Build the base through _mergeCase too: a DB that lists "Basic"
-      // itself would otherwise show it twice (Basic = firmware 'generic').
-      const base = _mergeCase(["Basic"], byVendor[spoolForm.vendor] || []);
-      return _mergeCase(base, spoolList().map(sp => sp.subtype));
-    });
     const spoolImportMode = ref("merge");
     const spoolFileInput = ref(null);
     // Same pattern as the gcode upload: the template calls the trigger,
@@ -4156,13 +4116,10 @@ const __maApp = createApp({
       return Object.values(state.spools || {})
         .sort((a, b) => (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0));
     }
-    // The tab: the form is an EDITOR only (via
-    // the row's pencil), never a filter and never a creator - new spools
-    // come from the picker (local) or the Spoolman dialog. The list is
-    // filtered by WORLD (connected -> only Spoolman-backed rows, local ->
-    // only local rows; entries of the other world stay in the table but
-    // out of sight) plus a free-text search over everything a row shows.
-    const spoolFilterActive = computed(() => false);
+    // The list is filtered by WORLD (connected -> only Spoolman-backed rows,
+    // local -> only local rows; entries of the other world stay in the table
+    // but out of sight) plus a free-text search over everything a row shows.
+    // Creating and editing happen in the window of tags.js.
     const spoolQuery = ref("");
     // The either/or worlds as ONE predicate (mirror of ace.py
     // _spool_in_world): with Spoolman connected only Spoolman-backed
@@ -4226,22 +4183,10 @@ const __maApp = createApp({
       }
       return rows;
     }
-    // '+' next to the search: opens the empty form as a CREATOR -
-    // local mode only, in Spoolman mode new spools come via search+adopt.
-    // Save routes through spoolSave -> spoolAdd (unassigned entry,
-    // collision dialog included).
-    const spoolCreating = ref(false);
-    function spoolNewForm() {
-      spoolFormClear();
-      spoolCreating.value = true;
-    }
-    function spoolFormClear() {
-      spoolCreating.value = false;
-      spoolEditId.value = "";
-      spoolForm.material = ""; spoolForm.vendor = ""; spoolForm.subtype = "";
-      spoolForm.label = ""; spoolForm.weight = ""; spoolForm.color = "";
-      spoolForm.sku = "";
-    }
+    // Create (local mode only, in Spoolman mode new spools come via search and
+    // adopt or from a read tag) and edit: the window in tags.js.
+    function spoolNewForm() { window.$maTags.setup({}); }
+    function spoolEdit(sp) { window.$maTags.edit(sp); }
     function spoolIdForSlot(aceIdx, slotIdx) {
       return (state.spool_binding || {})[`${aceIdx}_${slotIdx}`] || null;
     }
@@ -4354,59 +4299,6 @@ const __maApp = createApp({
         if (name === "ACE_SPOOL_ADD") spoolAddBusy.value = false;
       }
       return ok;
-    }
-    // Edit mode: the same form edits an existing entry (spoolEditId set).
-    const spoolEditId = ref("");
-    function spoolEdit(sp) {
-      spoolCreating.value = false;
-      spoolEditId.value = sp.id;
-      spoolForm.material = sp.material || "PLA";
-      spoolForm.vendor = sp.vendor || "Generic";
-      spoolForm.subtype = sp.subtype || "Basic";
-      spoolForm.color = sp.color ? "#" + String(sp.color).replace("#", "") : "";
-      spoolForm.weight = (sp.weight_g === undefined || sp.weight_g === null)
-        ? "" : Math.round(sp.weight_g);
-      spoolForm.label = sp.label || "";
-      spoolForm.sku = sp.sku || "";
-    }
-    function spoolEditCancel() {
-      spoolEditId.value = "";
-      spoolForm.label = ""; spoolForm.weight = ""; spoolForm.sku = "";
-    }
-    function spoolSave() {
-      if (!spoolEditId.value) { spoolAdd(); return; }
-      const args = {ID: spoolEditId.value,
-                    MATERIAL: spoolForm.material || "PLA",
-                    VENDOR: spoolForm.vendor || "Generic",
-                    SUBTYPE: spoolForm.subtype || "Basic",
-                    LABEL: spoolForm.label || "",
-                    SKU: _skuArg(spoolForm.sku),                        // "" clears it
-                    COLOR: (spoolForm.color || "").replace("#", "")};   // "" clears it
-      if (spoolForm.weight !== "") args.WEIGHT = spoolForm.weight;
-      spoolMacro("ACE_SPOOL_SET", args);
-      spoolEditCancel();
-    }
-    async function spoolAdd() {
-      const args = {MATERIAL: spoolForm.material || "PLA"};   // empty = filter cleared
-      if (spoolForm.color) args.COLOR = spoolForm.color.replace("#", "");
-      if (spoolForm.vendor) args.VENDOR = spoolForm.vendor;
-      if (spoolForm.subtype) args.SUBTYPE = spoolForm.subtype;
-      if (spoolForm.label) args.LABEL = spoolForm.label;
-      if (spoolForm.weight !== "") args.WEIGHT = spoolForm.weight;
-      // Ask BEFORE sending when the code is taken; null = cancelled, and then
-      // nothing is created and the form keeps what was typed.
-      const sku = await askFreeSku(spoolForm.sku);
-      if (sku === null) return;
-      if (sku) args.SKU = sku;
-      // No ACE/SLOT here: a fresh spool starts UNASSIGNED (the old defaults
-      // silently bound every new entry to ACE 0 / Slot 0). Bind it in the
-      // row's slot dropdown or from the slot card.
-      await spoolMacro("ACE_SPOOL_ADD", args);
-      // Clear the row after adding: it is the filter again, and a stale
-      // filter would hide the entry that was just created. Only AFTER the
-      // dialog resolved - clearing it up front would throw the input away
-      // on a cancel.
-      spoolFormClear();
     }
     // Every ACE/slot that is a REAL assignment target, as picker options.
     // Value is the internal "ace_slot" key (gcode takes 0-based), the label
@@ -4616,50 +4508,11 @@ const __maApp = createApp({
         }
         return;
       }
-      const sl = _pickerSlot();
-      const args = {MATERIAL: picker.material || "PLA",
-                    VENDOR: picker.vendor || "Generic",
-                    SUBTYPE: picker.subtype || "Basic",
-                    COLOR: (picker.color || "").replace("#", "")};
-      // Bind target: the slot, or - from the head picker - the head itself
-      // (feeder/manual; ACE_SPOOL_ADD HEAD= binds via the h<n> key).
-      if (isHead) args.HEAD = picker.head;
-      else { args.ACE = picker.ace; args.SLOT = picker.slot; }
-      // The code comes off the INSERTED spool's tag, so this is exactly where
-      // a second spool of the same article collides. Ask before sending;
-      // cancel means no entry is created at all.
-      // A UID-only read (MIFARE, no identity) has no rfid_data but a uid -
-      // that is the per-chip key the new spool must carry to bind next time.
-      const tagCode = (sl && sl.rfid_data && sl.rfid_data.sku
-                       ? sl.rfid_data.sku : (sl && sl.uid ? sl.uid : ""));
-      // A slot spool without any tag code can never bind by itself: say so
-      // once, before it is created.
-      if (!isHead && !tagCode) {
-        const go = await new Promise(resolve => confirm({
-          title: t("ui.spools.no_code_title"),
-          message: t("ui.spools.no_code_msg"),
-          okLabel: t("ui.spools.add"),
-          onOk: () => resolve(true),
-          onCancel: () => resolve(false),
-        }));
-        if (!go) return;
-      }
-      const sku = await askFreeSku(tagCode);
-      if (sku === null) return;
-      if (sku) args.SKU = sku;
-      // Empty stays empty: no invented default, a wrong start weight
-      // mis-tracks the whole spool while looking plausible.
-      if (picker.weight !== "") args.WEIGHT = picker.weight;
-      await spoolMacro("ACE_SPOOL_ADD", args);
-      await reloadState();
-      // ACE_SPOOL_ADD bound it server-side; mirror that into the dialog so
-      // savePicker sees no change and does not send a redundant assign.
-      // Guarded, or the spool watcher would clear the weight we just set.
-      _pickerOpening = true;
-      picker.spool = (isHead
-        ? ((state.spool_binding || {})[`h${picker.head}`] || "")
-        : (spoolIdForSlot(picker.ace, picker.slot) || ""));
-      nextTick(() => { _pickerOpening = false; });
+      const known = {material: picker.material, brand: picker.vendor, subtype: picker.subtype,
+                     color: picker.color, weight: picker.weight};
+      const target = isHead ? {head: picker.head} : {ace: picker.ace, slot: picker.slot};
+      closePicker();
+      window.$maTags.setup({...target, known});
     }
     // Write the picked identity onto the physical tag in this ACE slot as
     // OpenSpool (rotates the lane to park the tag, writes, restores). Slot
@@ -4667,18 +4520,26 @@ const __maApp = createApp({
     // the gate. Always confirms - it physically moves the lane and
     // overwrites the tag. The engine's guards (idle, V2, gate, MIFARE
     // refusal, verify) are the real safety; this only gates the obvious.
+    // Yes/no question in the page's own window.
+    function askYesNo(title, message, okLabel) {
+      return new Promise(resolve => confirm({title, message, okLabel,
+        onOk: () => resolve(true), onCancel: () => resolve(false)}));
+    }
+    function tell(title, message) {
+      confirm({title, message, okLabel: t("ui.common.ok"), dismissOnly: true});
+    }
     async function tagWrite() {
       const isHead = picker.head !== null && picker.head !== undefined;
       if (isHead || picker.ace === null || picker.ace === undefined) return;
       const material = (picker.material || "").trim();
       if (!material) return;
-      if (!window.confirm(t("ui.dialog.write_tag_confirm",
-              {ace: dispIdx(picker.ace), slot: dispIdx(picker.slot),
-               material: material}))) return;
+      if (!await askYesNo(t("ui.dialog.picker_write_tag"),
+              tHtml("ui.dialog.write_tag_confirm",
+                    {ace: dispIdx(picker.ace), slot: dispIdx(picker.slot), material: material}),
+              t("ui.dialog.picker_write_tag"))) return;
       const fmt = tagWriteFormat();
-      const args = {ACE: picker.ace, SLOT: picker.slot, MATERIAL: material,
-                    COLOR: (picker.color || "").replace("#", ""),
-                    FORMAT: fmt};
+      const args = {ACE: picker.ace, SLOT: picker.slot, MATERIAL: material, FORMAT: fmt};
+      if (picker.color) args.COLOR = picker.color.replace("#", "");
       if (picker.vendor) args.BRAND = picker.vendor;
       // Anycubic layout carries the sub-type in its type string; UID_SKU
       // decides whether the card UID or the spool's own sku is written.
@@ -5737,10 +5598,10 @@ const __maApp = createApp({
       // correction always starts from the current value instead of blank.
       weight: "",
       head: null,     // head mode: set when editing a feeder head (no ACE slot)
-      material: "PLA",
-      subtype: "Basic",
-      vendor: "Generic",
-      color: "#ffffff",
+      material: "",
+      subtype: "",
+      vendor: "",
+      color: "",
     });
     // Suppress the cascade snap while openPicker is programmatically setting the
     // fields, so an RFID-set vendor/subtype the printer doesn't know is NOT
@@ -5750,16 +5611,17 @@ const __maApp = createApp({
     let _pickerOpening = false;
     watch(() => picker.material, () => {
       if (_pickerOpening) return;
-      if (!pickerDbVendors.value.includes(picker.vendor)) {
+      // An empty field stays empty: the user has not chosen yet.
+      if (picker.vendor && !pickerDbVendors.value.includes(picker.vendor)) {
         picker.vendor = pickerDbVendors.value[0] || "Generic";
       }
-      if (!pickerDbSubtypes.value.includes(picker.subtype)) {
+      if (picker.subtype && !pickerDbSubtypes.value.includes(picker.subtype)) {
         picker.subtype = "Basic";
       }
     });
     watch(() => picker.vendor, () => {
       if (_pickerOpening) return;
-      if (!pickerDbSubtypes.value.includes(picker.subtype)) {
+      if (picker.subtype && !pickerDbSubtypes.value.includes(picker.subtype)) {
         picker.subtype = "Basic";
       }
     });
@@ -5798,22 +5660,19 @@ const __maApp = createApp({
     });
     let _pickerOrig = {material: "", subtype: "", vendor: "", color: ""};
     // Set by the identity controls' own input events (template pickerTouch),
-    // never by programmatic assignment. Needed because the picker opens a
-    // slot WITHOUT a known identity on the display defaults (PLA / Basic /
-    // Generic / #ffffff) and snapshots exactly those as the "original" -
-    // so choosing white, or PLA, on such a slot compared equal and Save
-    // took the "only the binding changed" exit without writing anything.
-    // A user touch is a change by definition; the value comparison stays
-    // for the programmatic paths (spool adopt, tag adopt).
+    // never by programmatic assignment. A user touch is a change by
+    // definition; the value comparison stays for the programmatic paths
+    // (spool adopt, tag adopt).
     let _pickerTouched = false;
     function pickerTouch() { _pickerTouched = true; }
-    // Slot opened without an identity of its own (no tag, no override, no
-    // bound spool): the picker shows defaults, so Save writes what is shown.
-    // The native colour wheel fires no input event when white is picked on a
-    // field that already shows white, so the touch flag alone missed that.
-    let _pickerUnset = false;
+    // A slot or head without a known identity opens with empty fields. An
+    // identity can only be stored whole: material and colour.
+    const pickerIncomplete = computed(() => picker.show && !picker.spool
+      && (!picker.material || !picker.color)
+      && ["material", "vendor", "subtype", "color"].some(k => picker[k] !== _pickerOrig[k]));
     function _pickerIdentityChanged() {
-      if (_pickerTouched || _pickerUnset) return true;
+      if (!picker.material || !picker.color) return false;
+      if (_pickerTouched) return true;
       const norm = (v) => String(v || "").trim().toLowerCase();
       return (norm(picker.material) !== norm(_pickerOrig.material)
               || norm(picker.subtype) !== norm(_pickerOrig.subtype)
@@ -5826,10 +5685,10 @@ const __maApp = createApp({
       picker.head = null;
       picker.ace = ace.idx;
       picker.slot = slot.idx;
-      picker.material = (slot.material || "PLA");
-      picker.subtype = slot.subtype || "Basic";
-      picker.vendor = slot.brand || "Generic";
-      picker.color = slot.color || "#ffffff";
+      picker.material = slot.material || "";
+      picker.subtype = slot.subtype || "";
+      picker.vendor = slot.brand || "";
+      picker.color = slot.color || "";
       // Snapshot of the identity fields at open: savePicker writes an
       // override only when the user actually changed one of them, and
       // unpicking a spool restores them (see the picker.spool watcher).
@@ -5839,8 +5698,6 @@ const __maApp = createApp({
       // Which spool of the table sits in this slot ("" = none). Applied
       // together with the identity in savePicker.
       picker.spool = spoolIdForSlot(ace.idx, slot.idx) || "";
-      _pickerUnset = !picker.spool
-        && slot.source !== "rfid" && slot.source !== "override";
       picker.weight = _spoolWeightField((state.spools || {})[picker.spool]);
       picker.show = true;
       // Let the watchers' snap run again only after this open settles.
@@ -5857,10 +5714,10 @@ const __maApp = createApp({
       picker.ace = null;
       picker.slot = null;
       picker.head = th.idx;
-      picker.material = (th.material || "PLA");
-      picker.subtype = th.subtype || "Basic";
-      picker.vendor = th.brand || "Generic";
-      picker.color = th.color || "#ffffff";
+      picker.material = th.material || "";
+      picker.subtype = th.subtype || "";
+      picker.vendor = th.brand || "";
+      picker.color = th.color || "";
       // Own snapshot: without it _pickerIdentityChanged compared the head
       // picker against the LAST SLOT picker's original.
       _pickerOrig = {material: picker.material, subtype: picker.subtype,
@@ -5868,7 +5725,6 @@ const __maApp = createApp({
       _pickerTouched = false;
       // Head binding ('h<n>') - the same init the slot picker does, so the
       // weight field and the generic picker.spool watcher work unchanged.
-      _pickerUnset = false;
       picker.spool = (state.spool_binding || {})[`h${th.idx}`] || "";
       picker.weight = _spoolWeightField((state.spools || {})[picker.spool]);
       picker.show = true;
@@ -5915,7 +5771,7 @@ const __maApp = createApp({
     const pickerTagFormat = computed(() => {
       if (!picker.show) return "";
       const s = _pickerSlot();
-      return tagFormatLabel(s && s.tag_format);
+      return tagFormatLabel(s && s.tag_format, s && s.tag_info);
     });
     // "UID" when the shown code is the card UID, else "SKU" (Anycubic
     // article/app code) - one line above the header with the format.
@@ -5934,9 +5790,11 @@ const __maApp = createApp({
       if (!uid || uid.replace(/[: ]/g, "").toUpperCase() === code) return "";
       return uid;
     });
-    function tagFormatLabel(f) {
+    function tagFormatLabel(f, info) {
       if (!f) return "";
+      if (info && info.format_name) return String(info.format_name);
       if (f === "bambu") return "Bambu Lab";
+      if (f === "unknown") return t("ui.tags.unknown_fmt");
       const key = "ui.common.tag_fmt_" + String(f);
       const v = t(key);
       return (v && v !== key) ? v : String(f);
@@ -6030,15 +5888,15 @@ const __maApp = createApp({
       // each field on a truthy RFID value left a manually-changed vendor/subtype
       // stuck when the tag had none (empty brand/subtype) - then it never
       // matched _pickerMatchesRfid and save kept a shadow override. Empty tag
-      // fields fall back to the same Generic/Basic placeholders openPicker uses,
-      // so save then matches the tag and drops the override. _pickerOpening
+      // fields become empty here as well, so save then matches the tag and drops
+      // the override. _pickerOpening
       // suppresses the cascade snap while we set the fields (as in openPicker),
       // so a tag vendor/subtype the printer doesn't ship isn't snapped away.
       _pickerOpening = true;
-      picker.material = r.material || "PLA";
-      picker.subtype  = r.subtype  || "Basic";
-      picker.vendor   = r.brand    || "Generic";
-      picker.color    = r.color    || "#ffffff";
+      picker.material = r.material || "";
+      picker.subtype  = r.subtype  || "";
+      picker.vendor   = r.brand    || "";
+      picker.color    = r.color    || "";
       nextTick(() => { _pickerOpening = false; });
     }
     function _ptcGcodeFor(aceIdx, slotIdx, mat, brand, sub, colorHex) {
@@ -6101,15 +5959,15 @@ const __maApp = createApp({
       if (picker.weight !== "" && String(picker.weight) !== _spoolWeightField(sp))
         silent.WEIGHT = picker.weight;
       const ask = names.length
-        && window.confirm(t("ui.spools.write_back", {
-             spool: spoolTitle(sp), fields: names.join(", ")}));
+        && await askYesNo(t("ui.spools.edit"), tHtml("ui.spools.write_back", {
+             spool: spoolTitle(sp), fields: names.join(", ")}), t("ui.common.save"));
       const payload = Object.assign({}, silent, ask ? args : {});
       if (!Object.keys(payload).length) return;
       await spoolMacro("ACE_SPOOL_SET", Object.assign({ID: id}, payload));
     }
     // null = nothing to learn (no UID at the reader, or the spool already
     // lists it); true/false = the user's answer.
-    function _askLearnUid(spoolId, rawUid) {
+    async function _askLearnUid(spoolId, rawUid) {
       const sp = (state.spools || {})[spoolId];
       const uid = String(rawUid || "").replace(/[: ]/g, "").toUpperCase();
       if (!uid || !sp) return null;
@@ -6117,10 +5975,10 @@ const __maApp = createApp({
         .map(c => c.trim().replace(/^#/, "").replace(/[: ]/g, "").toUpperCase())
         .filter(Boolean);
       if (codes.includes(uid)) return null;
-      return window.confirm(t("ui.spools.learn_uid", {
+      return askYesNo(t("ui.tags.add"), tHtml("ui.spools.learn_uid", {
         uid, spool: spoolTitle(sp),
         where: (state.spool_mode && state.spool_mode !== "local")
-          ? t("ui.spools.learn_uid_where_sm") : t("ui.spools.learn_uid_where_local")}));
+          ? t("ui.spools.learn_uid_where_sm") : t("ui.spools.learn_uid_where_local")}), t("ui.tags.add"));
     }
     function _pickerMatchesRfid() {
       const s = _pickerSlot();
@@ -6152,7 +6010,7 @@ const __maApp = createApp({
         const hb = (state.spool_binding || {})[`h${picker.head}`] || "";
         const headUid = (state.head_tag_uid || {})[String(picker.head)] || "";
         const learn = picker.spool
-          ? _askLearnUid(picker.spool, headUid) : null;
+          ? await _askLearnUid(picker.spool, headUid) : null;
         if ((picker.spool || "") !== hb || learn !== null) {
           const args = {HEAD: picker.head};
           if (picker.spool) {
@@ -6168,10 +6026,10 @@ const __maApp = createApp({
           }
         }
         const dq = (s) => `"${String(s || "").replace(/"/g, "")}"`;
-        const hex = (picker.color || "#ffffff").replace("#", "");
-        enqueue("SET_PRINT_FILAMENT_CONFIG", {
+        const hex = (picker.color || "").replace("#", "");
+        if (picker.material && hex) enqueue("SET_PRINT_FILAMENT_CONFIG", {
           CONFIG_EXTRUDER:     picker.head,
-          FILAMENT_TYPE:       dq(picker.material || "PLA"),
+          FILAMENT_TYPE:       dq(picker.material),
           FILAMENT_COLOR_RGBA: hex.toUpperCase() + "FF",
           VENDOR:              dq(picker.vendor || "Generic"),
           FILAMENT_SUBTYPE:    dq(picker.subtype || ""),
@@ -6192,7 +6050,7 @@ const __maApp = createApp({
           // spool's code list (and from there into Spoolman's card_uids).
           // Ask first - it is permanent and travels.
           const readSlot = _pickerSlot();
-          const learn = _askLearnUid(picker.spool, readSlot && readSlot.uid);
+          const learn = await _askLearnUid(picker.spool, readSlot && readSlot.uid);
           const args = {ACE: aceIdx, SLOT: slotIdx, ID: picker.spool};
           if (learn !== null) args.LEARN_UID = learn ? 1 : 0;
           enqueue("ACE_SPOOL_ASSIGN", args);
@@ -6429,6 +6287,7 @@ const __maApp = createApp({
     const confirmInputError = computed(() =>
       confirmDialog._validate ? (confirmDialog._validate(confirmDialog.inputValue) || "") : "");
     function confirm(opts) {
+      if (!confirmDialog.show && !_confirmBack) _confirmBack = document.activeElement;
       confirmDialog.show = true;
       confirmDialog.title = opts.title || t("ui.common.confirm");
       confirmDialog.message = opts.message || "";
@@ -6468,6 +6327,39 @@ const __maApp = createApp({
       confirmDialog.show = false;
       if (cb) cb();
     }
+    // The keyboard stays in the open dialog: Escape cancels, Tab goes round,
+    // and the control used before gets the focus back.
+    const confirmBox = ref(null);
+    let _confirmBack = null;
+    const _confirmControls = () => confirmBox.value
+      ? [...confirmBox.value.querySelectorAll("button,input,a[href]")].filter(x => !x.disabled) : [];
+    function _confirmKey(e) {
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopImmediatePropagation();
+        return cancelConfirm();
+      }
+      if (e.key !== "Tab") return;
+      const list = _confirmControls(), at = list.indexOf(document.activeElement);
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (list.length) list[(at < 0 ? (e.shiftKey ? list.length - 1 : 0)
+                                    : at + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
+    }
+    watch(() => [confirmDialog.show, confirmDialog.title, confirmDialog.message],
+          ([show], [was]) => {
+      if (show) {
+        if (!was) {
+          document.addEventListener("keydown", _confirmKey, true);
+        }
+        const first = (confirmDialog.inputLabel && document.getElementById("confirm-input"))
+          || _confirmControls().find(x => x.type !== "checkbox") || confirmBox.value;
+        if (first) first.focus({preventScroll: true});
+      } else if (was) {
+        document.removeEventListener("keydown", _confirmKey, true);
+        const back = _confirmBack;
+        _confirmBack = null;
+        if (back && back.isConnected) back.focus({preventScroll: true});
+      }
+    }, {flush: "post"});
     function confirmSync(msg) { return window.confirm(msg); }
     // `disk` is the text as last read from or written to the printer, the
     // baseline the diff is drawn against (`content` also carries unsaved
@@ -11182,11 +11074,10 @@ const __maApp = createApp({
       smPing, smPingInfo, spoolmanPing, spoolQuery, smPick, smPickTarget, smAdoptStaged,
       spoolBadgeCls, spoolBadgeLabel, headTileEmpty, orcaProfile, orcaPlugin, virtualTools, virtualToolGroups, toolTargetOptions, setToolMapTarget, colorName, setToolMap, resetToolMap, setAirprintDetection, setQuadReplenish, setQuadFirst, setPurgeMatrix, setPurgePolicy, resetPurgeCustom, purgeResetBusy, purgePolicyValue, purgePolicyInput, FILAMENT_SWATCHES, knownColors, knownColorChips, pickerHexInput, pickerGaugePct, pickerSubline, sameSwatch, pickerTouch, pickerRfidSku, pickerTagFormat, pickerCodeKind, pickerUidExtra, tagFormatLabel, pickerHeadTag, pickerHeadKind, spoolDdOpen, spoolDdPick, spoolDdCurrent, headRfidBusy, headRfidNote, readHeadRfid,
       addFluiddCamera, fluiddCamBusy, fluiddCamMsg,
-      spoolForm, spoolImportMode, spoolFileInput,
-      spoolMaterials, spoolVendors, spoolSubtypes,
-      spoolListShown, spoolFilterActive, spoolFormClear,
+      spoolImportMode, spoolFileInput, spoolListShown,
       spoolList, spoolForSlot, spoolForHead, spoolSlotLabel, spoolWeightLabel, spoolTitle,
-      spoolAdd, spoolSave, spoolEdit, spoolEditCancel, spoolEditId, spoolAddBusy,
+      spoolEdit, spoolAddBusy, spoolWorldOk, skuCodes: _skuCodes, skuHolder: _skuHolder, askFreeSku,
+      askYesNo, tell, reloadState, setMacroLog, macroErrorText, tHtml, pickerIncomplete,
       spoolUnassign, spoolDelete, spoolDetails,
       spoolSlotOptions, spoolSlotKey, spoolMoveLocked, spoolAssignTo, spoolPickerOptions,
       smRowTaken, smRowWhere, spoolWeightDialog, spoolSort, spoolNewTitle,
@@ -11195,7 +11086,7 @@ const __maApp = createApp({
       paDlg, paClip, spoolPaDialog, paRowDel, paAddRow, paCopy, paPaste,
       paCalibrate, paCanCalibrate, paCalibrating, paLoading, paSpoolHead, paSpoolLoadPlan,
       paSave, paDirty, paKeyValid, paValueValid, paKeyOptions, pickerPaDialog,
-      spoolCreating, spoolNewForm,
+      spoolNewForm,
       fwAuto, fwRunning, fwRows, fwUpdatable, fwStockUnits, fwSummary, fwLoad, fwUpdate, fwBack,
       acefw, acefwInput, deviceRows, freeSlots, firmwareWorking, acefwActiveCandidate, acefwProgressRow, acefwStatusVisible, acefwStatusActive, acefwStatusComplete,
       acefwStatusHeading, acefwProgressPercent, toggleDeviceFirmware, acefwPickFile, acefwUpload,
@@ -11253,7 +11144,7 @@ const __maApp = createApp({
       consoleLines, consoleFollow, consoleEl, loadConsole, consoleTime,
       plugins, refreshPlugins, pluginIframeSrc,
       notifications, notifWarnOnly, notifTime, dismissNotification, dismissAllNotifications, browserNotify, browserNotifyMsg, browserNotifySupported, setBrowserNotify, notifyPush, saveNotifyPush, setNotifyPushOn, testNotifyPush,
-      confirmDialog, okConfirm, altConfirm, cancelConfirm, confirmInputError,
+      confirmDialog, confirmBox, okConfirm, altConfirm, cancelConfirm, confirmInputError,
       screenCanvas, floatScreenCanvas, screenPopout, toggleScreenPopout, setScreenTile,
       popoutStyle, popoutDragStart, popoutDragMove, popoutDragEnd,
       screenFps, screenEtag,
@@ -11272,4 +11163,5 @@ const __maApp = createApp({
   },
 });
 __maApp.config.globalProperties.$ma = window.$ma;
+window.$maTags.install(__maApp);
 window.maBoot(__maApp.mount("#app"));

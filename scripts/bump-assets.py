@@ -4,7 +4,8 @@
 import hashlib, os, re, sys
 F = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'multiace', 'web', 'frontend')
 old = 0
-for name, user in (('stage.js', 'arue-ui.js'), ('arue-ui.js', 'index.html'), ('arue.css', 'index.html')):   # this order matters
+for name, user in (('stage.js', 'arue-ui.js'), ('arue-ui.js', 'index.html'), ('arue.css', 'index.html'),
+                   ('tags.js', 'index.html'), ('tags.css', 'index.html')):   # this order matters
     v = hashlib.sha256(open(os.path.join(F, name), 'rb').read()).hexdigest()[:10]
     p = os.path.join(F, user); s = open(p, encoding='utf-8').read()
     n, k = re.subn(r'(%s\?v=)[0-9A-Za-z.]*' % re.escape(name), r'\g<1>' + v, s)

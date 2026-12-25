@@ -27,6 +27,7 @@
     "klipper/extras/ace_bg_swap.py",
     "klipper/extras/ace_tipform.py",
     "klipper/extras/ace_rc522.py",
+    "klipper/extras/ace_tag_formats.py",
     "klipper/extras/ace_gen1_tunnel.py",
     "klipper/extras/ace_resistance.py",
     "klipper/extras/ace_display.py",
@@ -45,6 +46,7 @@
     "tools/job_history.py",
     "tools/swap_cost.py",
     "i18n/",
+    "tag_formats/",
     "web/backend/",
     "web/frontend/"
   ],

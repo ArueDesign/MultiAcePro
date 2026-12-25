@@ -27,6 +27,16 @@ can look at two scenes at the same time:
     ?head=2          this toolhead is active (0 to 3); none  an older server that does not report it
     ?load=3          this toolhead is loading
     ?empty=1         this toolhead is unloaded; all  every toolhead
+    ?spools=1        a table with several spools and tag codes
+    ?newtag=1        slot 2 holds a tag nobody knows;  decoded  a TigerTag that was read
+                     completely;  many  four new tags at once
+    ?spoolman=1      Spoolman keeps the spools;  down  Spoolman does not answer
+    ?held=1          with spoolman: an archived spool there has the new tag of slot 2
+    ?conflict=1      with spoolman: a tag of spool 3 is on another spool there
+    ?badformat=1     an own tag format has a mistake
+
+Spools, tag codes and own tag formats can be changed; a reload of the page
+starts again. Tag formats are checked and tested by the real module.
 
 Environment: MOCK_UNITS, MOCK_IMG (folder with the product pictures, used
 before frontend/img), MOCK_STEP (seconds per firmware step, default 1.5).
@@ -34,6 +44,7 @@ before frontend/img), MOCK_STEP (seconds per firmware step, default 1.5).
 import base64
 import copy
 import hashlib
+import importlib.util
 import json
 import mimetypes
 import os
@@ -64,6 +75,58 @@ SPOOLS = [
      ("PETG", "Generic", "Translucent", "#7fd1d8", "override"), ("PA6-CF", "Bambu Lab", "Carbon Fiber", "#3b3f42", "rfid")],
 ]
 NAMES = ["Workshop", "Engineering materials", "Colours for the display case", "Spare"]
+
+
+# slot 0 to 3: (uid, format, tag memory from page 4 on, decoded data)
+TIGER = ("5BF59264FFFFFFFF954B68FF8E38E120BCBCBCFF0003E81500BE00F032082D373162E429" + "00" * 108)
+NEW_TAGS = {
+    1: ("04A1B2C3D4E580", "unknown", "45584D50504C412B000000002D6CDFFF00BE00E603E8" + "00" * 122, None),
+    0: ("04D45E6A7B1C90", "unknown", "", None),
+    2: ("04C0FFEE123481", "unknown", "0103A00C340300FE" + "00" * 136, None),
+    3: ("04B00B5512AB82", "unknown", "", None),
+}
+LIBRARY = [dict(zip(("id", "brand", "material", "subtype", "name", "color", "colors", "min_temp", "max_temp", "bed_min_temp",
+                     "bed_max_temp", "density", "diameter_mm", "weight_g", "spool_g"), r)) for r in (
+    ("elegoo-pla-grey", "Elegoo", "PLA", "Basic", "Grey", "8E9396", [], 190, 230, 45, 60, 1.24, 1.75, 1000, 160),
+    ("elegoo-pla-red", "Elegoo", "PLA", "Basic", "Red", "C0392B", [], 190, 230, 45, 60, 1.24, 1.75, 1000, 160),
+    ("elegoo-pla-silk", "Elegoo", "PLA", "Silk", "Silk Gold", "D4AF37", [], 200, 230, 45, 60, 1.24, 1.75, 1000, 160),
+    ("overture-petg-brown", "Overture", "PETG", "Basic", "Brown", "7A4A1E", [], 230, 250, 70, 80, 1.27, 1.75, 1000, 237),
+    ("overture-petg-black", "Overture", "PETG", "Basic", "Black", "1B1B1B", [], 230, 250, 70, 80, 1.27, 1.75, 1000, 237),
+    ("polymaker-pla-matte-army", "Polymaker", "PLA", "Matte", "Army Blue", "36527A", [], 190, 230, 25, 60, 1.31, 1.75, 1000, 140),
+    ("polymaker-pla-dual", "Polymaker", "PLA", "Silk", "Dual Crown", "D4AF37", ["D4AF37", "8E44AD"], 200, 230, 25, 60, 1.24, 1.75, 1000, 140),
+    ("eryone-pla-tri", "Eryone", "PLA", "Silk", "Tricolour Red Green Blue", "C0392B", ["C0392B", "22A03C", "2D6CDF"], 200, 230, 50, 60, 1.24, 1.75, 1000, 180),
+    ("esun-abs-white", "eSUN", "ABS", "Basic", "White", "F4F4F0", [], 230, 270, 95, 110, 1.04, 1.75, 1000, 224),
+    ("sunlu-tpu-blue", "SUNLU", "TPU", "95A", "Blue", "2D6CDF", [], 210, 230, 40, 60, 1.21, 1.75, 1000, 130),
+    ("generic-pla", "Generic", "PLA", "", "", "", [], None, None, None, None, 1.24, 1.75, 1000, None))]
+# The number both tags of a Bambu Lab spool share
+TRAY = "TRAY-5C3AA424EC4B439C8C199CCA89027249"
+TABLE = [
+    # id, label, brand, material, subtype, colours, grams, codes, slot
+    ("1", "Gold", "Bambu Lab", "PLA", "Basic", ["D4AF37"], 742, "7A1B2C3D," + TRAY + ",8A1B2C3E", "0_0"),
+    ("2", "Workshop brown", "Overture", "PETG", "Basic", ["7A4A1E"], 1000, "", ""),
+    ("3", "Dual Crown", "Polymaker", "PLA", "Silk", ["D4AF37", "8E44AD"], 415, "04E1F2A3B4C580", "0_3"),
+    ("4", "Tricolour", "Eryone", "PLA", "Silk", ["C0392B", "22A03C", "2D6CDF"], 88, "04AA11BB22CC80,HPLA-1023,04AA11BB22CD80", ""),
+    ("5", "", "Generic", "ABS", "", ["1B1B1B"], 560, "", ""),
+]
+
+
+def codes_of(problems):
+    return [{"code": p.code, "values": p.values} if hasattr(p, "code") else None for p in problems]
+
+
+def tag_module():
+    """ace_tag_formats.py of the printer side, None while it is missing."""
+    path = os.path.join(ROOT, "multiace", "klipper", "extras", "ace_tag_formats.py")
+    if not os.path.isfile(path):
+        return None
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("ace_tag_formats", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+TAGS = tag_module()
 
 
 def ids(text):
@@ -101,6 +164,215 @@ class Scene:
                 self.job.update(state="error", ace=last, total=len(units), index=len(units), msg="The unit did not answer in time.",
                                 results=done + [{"ace": last, "ok": False, "from": STOCK, "to": None, "msg": "The unit did not answer in time."}])
 
+        # ---- spools and tags ----
+        sm = bool(q.get("spoolman"))
+        self.spools, self.binding, self.formats, self.off, self.seq = {}, {}, {}, set(), 1
+        if q.get("spools") or q.get("newtag") or sm:
+            for i, label, brand, material, sub, colors, grams, codes, slot in TABLE:
+                if slot == "0_0" and q.get("newtag") == "many" or slot == "0_3" and q.get("newtag") == "many":
+                    slot = ""
+                sid = "SM" + str(40 + int(i)) if sm else i
+                self.spools[sid] = dict(id=sid, label=label, vendor=brand, material=material, subtype=sub, color=colors[0], sku=codes,
+                                        weight_g=grams, initial_weight_g=1000,
+                                        **({"rolls": {TRAY: [c for c in codes.split(",") if c != TRAY]}} if TRAY in codes else {}),
+                                        **({"colors": colors} if len(colors) > 1 else {}),
+                                        **({"spoolman_id": sid[2:]} if sm else {}))
+                if slot:
+                    self.binding[slot] = sid
+        self.tags = {}
+        if q.get("newtag"):
+            for s in (0, 1, 2, 3) if q["newtag"] == "many" else (1,):
+                self.tags[s] = NEW_TAGS[s]
+            if q["newtag"] == "decoded" or q["newtag"] == "many":
+                info = {"material": "PLA", "subtype": "Basic", "brand": "Elegoo", "color": "BCBCBC", "min_temp": 190, "max_temp": 240,
+                        "bed_min_temp": 45, "bed_max_temp": 55, "dry_temp": 50, "dry_hours": 8, "diameter_mm": 1.75, "weight_g": 1000,
+                        "format": "tigertag", "format_name": "TigerTag"}
+                self.tags[1] = ("04A1B2C3D4E580", "tigertag", TIGER, info)
+            if sm:      # an old spool of the local list had this tag, it does not count here
+                self.spools["7"] = dict(id="7", label="Old local spool", vendor="", material="PLA", subtype="", color="", sku=self.tags[1][0], weight_g=100)
+        # tag -> spool that only Spoolman has: {"spool_id", "archived"}
+        self.elsewhere = {}
+        if q.get("held") and 1 in self.tags:
+            self.elsewhere[self.tags[1][0]] = {"spool_id": "31", "archived": True}
+        if q.get("conflict"):
+            self.elsewhere["04E1F2A3B4C580"] = {"spool_id": "12", "archived": False}
+        if q.get("badformat"):
+            self.formats["my-brand"] = {"schema": "tagformat/1", "id": "my-brand", "name": "My brand",
+                                        "match": {"raw": [{"at": 0, "any": ["45584D5"]}]}, "fields": {}}
+
+    # ---- spool commands ----
+    def owner(self, code):
+        want = code.strip().lstrip("#").lower()
+        return next((i for i, sp in self.spools.items() if want and bool(sp.get("spoolman_id")) == bool(self.q.get("spoolman")) and want in [c.strip().lower() for c in sp["sku"].split(",")]), None)
+
+    def macro(self, name, a):
+        """Klipper's side of the spool commands: (ok, message)."""
+        a = {k: str(v) for k, v in a.items()}
+        sp = self.spools.get(a.get("ID", ""))
+        if name in ("ACE_SPOOL_SET", "ACE_SPOOL_TAG", "ACE_SPOOL_ASSIGN", "ACE_SPOOL_DELETE") and not sp:
+            return False, "[multiACE] spool not found"
+        if name in ("ACE_SPOOL_ADD", "ACE_SPOOL_ASSIGN") and "UID" in a and "SLOT" in a and a["UID"] != (self.tag_at(a["ACE"], a["SLOT"]) or "NONE"):
+            return False, "[multiACE] The roll in this place has changed. Open the window again."
+        if name in ("ACE_SPOOL_ADD", "ACE_SPOOL_SET"):
+            if name == "ACE_SPOOL_ADD":
+                sid = str(max([int(re.sub(r"\D", "", i)) for i in self.spools] or [0]) + 1)
+                sp = self.spools[sid] = dict(id=sid, label="", vendor="", material="", subtype="", color="", sku="", weight_g=0)
+            for k, f in (("LABEL", "label"), ("VENDOR", "vendor"), ("MATERIAL", "material"), ("SUBTYPE", "subtype"), ("COLOR", "color"), ("SKU", "sku")):
+                if k in a:
+                    sp[f] = a[k]
+            for k, f in (("WEIGHT", "weight_g"), ("DENSITY", "density"), ("DIAMETER", "diameter_mm"), ("MINTEMP", "min_temp"),
+                         ("MAXTEMP", "max_temp"), ("BEDMIN", "bed_min_temp"), ("BEDMAX", "bed_max_temp")):
+                if a.get(k):
+                    sp[f] = float(a[k])
+            if name == "ACE_SPOOL_ADD" and "SLOT" in a:
+                self.bind(a["ACE"] + "_" + a["SLOT"], sp["id"])
+        elif name == "ACE_SPOOL_TAG":
+            codes = [c for c in sp["sku"].split(",") if c]
+            gone = {a.get("REMOVE", "")}
+            for tray, cards in sp.get("rolls", {}).items():         # both tags of one roll go together
+                if gone & {tray, *cards}:
+                    gone |= {tray, *cards}
+            if a.get("ADD"):
+                other = self.owner(a["ADD"])
+                if other and other != sp["id"]:
+                    if a.get("MOVE") != "1":
+                        return False, f"[multiACE] this tag belongs to spool #{other}"
+                    self.macro("ACE_SPOOL_TAG", {"ID": other, "REMOVE": a["ADD"]})
+                if not other or other != sp["id"]:
+                    codes.append(a["ADD"])
+            sp["sku"] = ",".join(c for c in codes if c not in gone)
+            if a.get("REMOVE"):
+                self.binding = {k: v for k, v in self.binding.items() if v != sp["id"] or sp["sku"]}
+        elif name == "ACE_SPOOL_ASSIGN" and "SLOT" in a:
+            self.bind(a["ACE"] + "_" + a["SLOT"], sp["id"])
+            uid = self.tag_at(a["ACE"], a["SLOT"])
+            if a.get("LEARN_UID") == "1" and uid and not self.owner(uid):
+                sp["sku"] = ",".join([c for c in sp["sku"].split(",") if c] + [uid])
+        elif name == "ACE_SPOOL_UNASSIGN":
+            self.binding = {k: v for k, v in self.binding.items() if v != a.get("ID") and k != a.get("ACE", "") + "_" + a.get("SLOT", "")}
+        elif name == "ACE_SPOOL_DELETE":
+            del self.spools[sp["id"]]
+            self.binding = {k: v for k, v in self.binding.items() if v != sp["id"]}
+        return True, "ok"
+
+    def tag_at(self, ace, slot):
+        return self.tags.get(int(slot), ("",))[0] if str(ace) == "0" else ""
+
+    def taken(self, uid):
+        """Spoolman's refusal of a tag another spool there has, None without one."""
+        held = self.elsewhere.get(uid)
+        if held is None:
+            return None
+        code = "taken_archived" if held["archived"] else "taken"
+        return 409, {"detail": {"problems": [f"This tag already belongs to spool #{held['spool_id']} in Spoolman."],
+                                "problem_codes": [{"code": code, "values": {"id": held["spool_id"]}}]}}
+
+    def conflicts(self):
+        return [{"uid": u, "id": i, "spoolman_id": sp["spoolman_id"], "holder_spool_id": int(h["spool_id"]), "holder_filament_id": None}
+                for u, h in self.elsewhere.items() for i, sp in self.spools.items() if sp.get("spoolman_id") and u in sp["sku"].split(",")]
+
+    def bind(self, slot, sid):
+        self.binding = {k: v for k, v in self.binding.items() if v != sid and k != slot}
+        self.binding[slot] = sid
+
+    # ---- tag formats ----
+    def registry(self):
+        """Every format as [entry for the page, format], own ones first replace supplied ones."""
+        out, folder = {}, os.path.join(ROOT, "multiace", "tag_formats")
+        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            if f.endswith(".json"):
+                with open(os.path.join(folder, f), encoding="utf-8") as h:
+                    o = json.load(h)
+                out[o["id"]] = ("builtin", False, o)
+        for i, o in self.formats.items():
+            out[i] = ("user", i in out, o)
+        rows = []
+        for i, (source, replaces, o) in out.items():
+            problems = TAGS.validate(o) if TAGS and source == "user" else []
+            rows.append(({"id": i, "name": o.get("name", i), "spec": o.get("spec", ""), "source": source, "file": i + ".json",
+                          "enabled": i not in self.off and not problems, "replaces": replaces, "problems": problems,
+                          "problem_codes": codes_of(problems)}, o))
+        return rows
+
+    def captures(self):
+        return {f"0:{s}": {"uid": t[0], "kind": "ntag", "first_page": 4, "hex": t[2], "format": t[1], "ts": 1766534400}
+                for s, t in sorted(self.tags.items()) if t[2]}
+
+    def tag_api(self, path, method, body, query):
+        rows = self.registry()
+        fid = path.rsplit("/", 1)[1]
+        row = next((r for r in rows if r[0]["id"] == fid), None)
+        if path == "/api/tag-formats" and method == "GET":
+            return 200, {"formats": [r[0] for r in rows], "capture_slots": list(self.captures()),
+                         "capture_first": next(iter(sorted(self.captures(), key=lambda k: self.captures()[k]["format"] != "unknown")), "")}
+        if path == "/api/tag-formats/test":
+            o = body.get("format")
+            data = body.get("hex") or self.captures().get(body.get("capture"), {}).get("hex", "")
+            if not TAGS:
+                return 503, {"detail": "ace_tag_formats.py is missing"}
+            if o is None:
+                hit = next((x for x in (TAGS.try_format(r[1], bytes.fromhex(data))[0] for r in rows) if x), None)
+                problems = []
+            else:
+                hit, problems = TAGS.try_format(o, bytes.fromhex(data))
+            return 200, {"matched": bool(hit), "format": (hit or {}).get("format"), "format_name": (hit or {}).get("format_name"),
+                         "fields": hit or {}, "problems": problems, "problem_codes": codes_of(problems)}
+        if path == "/api/tag-formats" and method == "POST":
+            o = body.get("format")
+            problems = TAGS.validate(o) if TAGS else []
+            if problems:
+                return 400, {"detail": {"problems": problems, "problem_codes": codes_of(problems)}}
+            if o["id"] in self.formats and body.get("replace") is not True:
+                return 409, {"detail": {"problems": [f"You already have a format with the id {o['id']}."],
+                                        "problem_codes": [{"code": "exists", "values": {"id": o["id"]}}]}}
+            self.formats[o["id"]] = o
+            for s, (uid, fmt, data, info) in list(self.tags.items()):       # the kept tag data is read again
+                hit = TAGS.try_format(o, bytes.fromhex(data))[0] if TAGS and data and fmt == "unknown" else None
+                if hit:
+                    self.tags[s] = (uid, o["id"], data, hit)
+            self.seq += 1
+            return 200, {"id": o["id"]}
+        if not row:
+            return 404, {"detail": "Unknown tag format."}
+        if method == "GET":
+            return 200, row[1]
+        self.seq += 1
+        if method == "PUT":
+            (self.off.discard if body.get("enabled") else self.off.add)(fid)
+        elif fid in self.formats:
+            del self.formats[fid]
+        else:
+            return 400, {"detail": "A supplied format cannot be deleted. Switch it off instead."}
+        return 200, {"ok": True}
+
+    def library(self, query):
+        words = (query.get("q") or "").lower().split()
+        hits = [r for r in LIBRARY if all(w in " ".join(map(str, (r["brand"], r["material"], r["subtype"], r["name"], r["color"]))).lower() for w in words)]
+        limit = int(query.get("limit") or 30)
+        return {"total": len(hits), "rows": hits[:limit]}
+
+    def spoolman_create(self, b):
+        if self.q.get("spoolman") == "down":
+            return 502, {"detail": "Spoolman does not answer."}
+        if not b.get("density") and not re.match(r"(PLA|PETG|ABS|ASA|TPU|PC|PA)\b", b.get("material") or ""):
+            return 400, {"detail": {"problems": ["Enter the density, there is no usual value for this material."],
+                                    "problem_codes": [{"code": "density", "values": {}}]}}
+        if b.get("remaining_g") == 0 and not b.get("weight_g"):
+            return 400, {"detail": {"problems": ["Enter the weight of a full roll."], "problem_codes": [{"code": "full_weight", "values": {}}]}}
+        if b.get("slot") is not None and b.get("uid") is not None and b["uid"] != self.tag_at(b.get("ace"), b["slot"]):
+            return 409, {"detail": {"problems": ["The roll in this place has changed."], "problem_codes": [{"code": "slot_changed", "values": {}}]}}
+        if not b.get("move") and self.taken(b.get("uid")):
+            return self.taken(b.get("uid"))
+        self.elsewhere.pop(b.get("uid"), None)
+        smid = str(max([int(re.sub(r"\D", "", i)) for i in self.spools] or [0]) + 1)
+        sid = "SM" + smid
+        self.spools[sid] = dict(id=sid, spoolman_id=smid, label=b.get("name") or "", vendor=b.get("brand") or "", material=b.get("material") or "",
+                                subtype=b.get("subtype") or "", color=b.get("color") or "", colors=b.get("colors") or [], sku=b.get("uid") or "",
+                                weight_g=b.get("remaining_g") or b.get("weight_g") or 0)
+        if b.get("slot") is not None:
+            self.bind(f"{b.get('ace')}_{b['slot']}", sid)
+        return 200, {"spoolman_id": smid, "id": sid, "bound": True, "filament_created": True, "warnings": []}
+
     @property
     def printer(self):
         p = self.q.get("print")
@@ -117,7 +389,20 @@ class Scene:
             m, b, sub, col, src = sp or ("", "", "", "", "")
             slots.append({"idx": s, "state": "ready" if sp else "empty", "raw": 1 if sp else 0, "status": "unknown",
                           "rfid": 2 if src == "rfid" else 0, "material": m, "brand": b, "sku": "", "subtype": sub, "color": col,
-                          "color_rgb": None, "uid": "", "tag_format": "", "ident_src": "", "rfid_data": None, "source": src})
+                          "color_rgb": None, "uid": "", "tag_format": "", "ident_src": "", "rfid_data": None, "source": src, "tag_info": None})
+            slot, bound, tag = slots[-1], self.spools.get(self.binding.get(f"{i}_{s}")), self.tags.get(s) if i == 0 else None
+            if tag:
+                uid, fmt, _, info = tag
+                known = info or {}
+                color = "#" + known["color"].lower() if known.get("color") else ""
+                slot.update(state="ready", raw=1, uid=uid, tag_format=fmt, tag_info=info, rfid=2 if info else 0, source="rfid" if info else "",
+                            material=known.get("material", ""), brand=known.get("brand", ""), subtype=known.get("subtype", ""), color=color,
+                            rfid_data=dict(material=known.get("material", ""), brand=known.get("brand", ""), subtype=known.get("subtype", ""), color=color, sku="") if info else None)
+            elif bound and bound["sku"]:
+                slot.update(uid=bound["sku"].split(",")[0], tag_format="tigertag" if len(bound["sku"]) > 12 else "bambu")
+            if bound:
+                slot.update(state="ready", raw=1, material=bound["material"], brand=bound["vendor"], subtype=bound["subtype"], source="spool",
+                            ident_src="spool", color="#" + bound["color"].lower().lstrip("#") if bound["color"] else "")
         dryer = {"status": "drying" if dry else "stop", "target_temp": 50 if dry else 0, "duration": 240 if dry else 0,
                  "remain_time": 131 if dry else 0}
         return {"idx": i, "connected": not off, "connect_error": "no answer on the USB port" if off else "",
@@ -175,8 +460,11 @@ class Scene:
             "driver_switches": drivers, "chain_switch": {"enabled": False, "active": False, "available": True, "chained_cables": 0},
             "locate_busy": False, "tag_write_format": "openspool", "tag_write_uid_sku": True,
             "tag_op": {"busy": False, "kind": "", "seq": 0, "result": {}}, "nozzle_keys": ["0.4_standard"], "quad_first": True,
-            "auto_dry_masters": [0], "spools": {}, "spool_binding": {}, "head_tag_seen": {}, "head_tag_uid": {}, "spoolman_url": "",
-            "spoolman_auto": False, "spool_mode": "local", "spoollink": False, "spoollink_agent": False, "ace_head": 3,
+            "auto_dry_masters": [0], "spools": self.spools, "spool_binding": self.binding, "head_tag_seen": {}, "head_tag_uid": {},
+            "tag_formats": {"count": sum(r[0]["enabled"] for r in self.registry()), "user": len(self.formats),
+                            "errors": sum(bool(r[0]["problems"]) for r in self.registry()), "seq": self.seq},
+            "tag_capture_seq": len(self.captures()), "spoolman_url": "http://spoolman.example:7912" if self.q.get("spoolman") else "",
+            "spoolman_auto": False, "spool_mode": "spoolman" if self.q.get("spoolman") else "local", "spoollink": False, "spoollink_agent": False, "ace_head": 3,
             "ace_heads": list(range(self.n)) if mode == "head" else [0, 1, 2, 3], "head_feeder": dict(four),
             "head_ace": {str(i): i for i in range(4)}, "language": self.q.get("lang") or "en", "display_index_base": 1,
             "dryer": copy.deepcopy(aces[0]["dryer"]), "swap_in_progress": False, "aces": aces, "toolheads": heads, "wiring": wiring,
@@ -268,7 +556,8 @@ class Scene:
 
 
 SCENES, SCENES_LOCK = {}, threading.Lock()
-KEYS = ("n", "gen1", "offline", "dry", "old", "new", "place", "print", "mode", "fail", "chained", "fw", "noapi", "noimg", "idle", "head", "load", "empty", "lang", "id")
+KEYS = ("n", "gen1", "offline", "dry", "old", "new", "place", "print", "mode", "fail", "chained", "fw", "noapi", "noimg", "idle", "head", "load", "empty", "spools", "newtag",
+        "spoolman", "held", "conflict", "badformat", "lang", "id")
 
 
 def scene(key):
@@ -304,8 +593,14 @@ MATERIALS = {m: {"Generic": ["Basic"], "Bambu Lab": ["Basic", "Matte", "Silk"], 
              for m in ("PLA", "PETG", "ABS", "ASA", "TPU")}
 
 
-def api(sc, path, method, body):
+def api(sc, path, method, body, query=None):
     """(status, json) of one request; unknown reads give {} and unknown writes ok."""
+    query = query or {}
+    if path.startswith("/api/tag-formats"):
+        return sc.tag_api(path, method, body or {}, query)
+    if path == "/api/tags/capture":
+        cap = sc.captures().get(f"{query.get('ace')}:{query.get('slot')}")
+        return (200, cap) if cap else (404, {"detail": "no tag data"})
     if path.startswith("/api/acefw/auto") and sc.q.get("noapi"):
         return 404, {"detail": "Not Found"}
     if method == "GET":
@@ -340,6 +635,14 @@ def api(sc, path, method, body):
             "/api/acefw/versions": lambda: {"versions": [{"version": STOCK, "size": 71592, "swu": "ACE2_V1.1.31.swu", "source": "stock.bin"}],
                                             "patch_target": TARGET, "patch_targets": [{"version": TARGET, "size": 79582, "tested": "2026-12-24"}],
                                             "gen1_versions": [], "ace2k_versions": [], "open_releases": []},
+            "/api/filament-library": lambda: sc.library(query),
+            "/api/spoolman/ping": lambda: {"ok": True, "version": "0.27.1"} if sc.q.get("spoolman") == "1" else {"ok": False, "reason": "no answer"},
+            "/api/spoolman/status": lambda: {"ok": True, "version": "0.27.1", "tag_store": "native", "tag_conflicts": sc.conflicts()},
+            "/api/spoolman/tag": lambda: sc.elsewhere.get(query.get("uid"), {"spool_id": None, "archived": False}),
+            "/api/spoolman/search": lambda: {"rows": [r for r in [
+                {"spoolman_id": "52", "name": "Galaxy Black", "vendor": "Prusament", "material": "PETG", "color": "1B1B1B", "weight_g": 640},
+                {"spoolman_id": "53", "name": "Orange", "vendor": "Polymaker", "material": "PLA", "color": "E67E22", "weight_g": 1000}]
+                if (query.get("q") or "").lower() in " ".join((r["name"], r["vendor"], r["material"])).lower()]},
             "/api/acefw/calibrations": lambda: {"files": []}, "/api/acefw/status": lambda: {"state": "idle"},
             "/api/history": lambda: {"jobs": []}, "/api/history/favorites": lambda: {"favorites": []},
             "/api/history/stats/swaps": lambda: {"stats": {}, "min_samples": 3}, "/api/queue": lambda: {"queue": []},
@@ -350,6 +653,21 @@ def api(sc, path, method, body):
         }.get(path, dict)()
     if path == "/api/acefw/auto/start":
         return sc.fw_start(body or {})
+    if path == "/api/macro":
+        args = body.get("args") or {}
+        if body.get("name") == "ACE_SPOOL_TAG" and sc.q.get("spoolman"):
+            if args.get("ADD") and str(args.get("MOVE", "")) != "1" and sc.taken(args["ADD"]):
+                return sc.taken(args["ADD"])
+            sc.elsewhere.pop(args.get("ADD"), None)
+        ok, msg = sc.macro(body.get("name", ""), args)
+        return (200, {"ok": True, "result": msg}) if ok else (400, {"detail": msg})
+    if path == "/api/spoolman/create":
+        return sc.spoolman_create(body)
+    if path == "/api/spoolman/adopt":
+        smid = str(body.get("spoolman_id"))
+        sc.spools["SM" + smid] = dict(id="SM" + smid, spoolman_id=smid, label="Spool " + smid, vendor="Polymaker", material="PLA", subtype="",
+                                      color="E67E22", sku="", weight_g=1000)
+        return 200, {"id": "SM" + smid}
     return 200, {"ok": True, "result": "ok"}
 
 
@@ -380,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/ws":
             return self.websocket()
         if path.startswith("/api/"):
-            return self.send(*api(scene(self.key()), path, "GET", None))
+            return self.send(*api(scene(self.key()), path, "GET", None, {k: v[0] for k, v in parse_qs(u.query).items()}))
         if path in ("/", "/index.html"):
             q = parse_qs(u.query)
             key = urlencode({k: q[k][0] for k in KEYS if k in q})

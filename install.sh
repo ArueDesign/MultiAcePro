@@ -19,10 +19,10 @@ SUPPORT_URL="https://aruedesign.ca/donate/?for=multiace-pro"
 AUTHOR_URL="https://ko-fi.com/K3K610R4F9"
 
 # Snapmaker firmware this release was made for: from FW_MIN up to, not
-# including, FW_BELOW (multiACE 2.00: stock 1.4 to 2.1; 2.2 needs changes
-# that are not in this release).
+# including, FW_BELOW. Support for 2.2 comes from multiACE 2.01.1; it was not
+# tested by us.
 FW_MIN="1.4"
-FW_BELOW="2.2"
+FW_BELOW="2.3"
 
 # The MULTIACE_* variables on the right exist for the tests in tests/install.
 API_URL="${MULTIACE_API_URL:-https://api.github.com}"
@@ -84,7 +84,7 @@ With options:
   curl -fsSL $SCRIPT_URL | sh -s -- OPTION...
 
 Options:
-  --version TAG    install this release instead of the latest, e.g. v2.00.1
+  --version TAG    install this release instead of the latest, e.g. v2.10.0
   --check          show what is installed and what would happen, change nothing
   --yes            answer yes to every question (needed without a terminal)
   --no-reboot      do not restart the printer at the end
@@ -169,7 +169,7 @@ def load(path):
         return None
 
 def version(text):
-    """(numbers, letter, final?, pre number) of 2.00.1, 1.30b or 2.01-pre2."""
+    """(numbers, letter, final?, pre number) of 2.10.0, 1.30b or 2.01-pre2."""
     m = re.match(r"v?(\d+(?:\.\d+)*)([a-z]?)(?:-pre(\d*))?(?![0-9A-Za-z.])", text.strip())
     if not m:
         return None
@@ -337,7 +337,7 @@ parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --version)
-                [ $# -ge 2 ] || fail 1 "--version needs a release tag, for example --version v2.00.1"
+                [ $# -ge 2 ] || fail 1 "--version needs a release tag, for example --version v2.10.0"
                 OPT_VERSION="$2"; shift ;;
             --version=*) OPT_VERSION="${1#--version=}" ;;
             --check) OPT_CHECK=1 ;;
@@ -420,6 +420,9 @@ check_printer() {
     esac
     FW_STATE="$(helper firmware "$FIRMWARE" "$FW_MIN" "$FW_BELOW")"
     say "Printer:   $MODEL, firmware ${FIRMWARE:-unknown}"
+    case "$FW_STATE:${FIRMWARE#[Vv]}" in
+        ok:2.2|ok:2.2.*) say "           Support for firmware 2.2 comes from multiACE 2.01.1. It was not tested by us." ;;
+    esac
 }
 
 check_firmware() {
@@ -599,6 +602,12 @@ find_release() {
         fail 1 "Release $TAG has no file multiace-$TAG.tar.gz with a checksum. Nothing was changed."
     fi
     say "Release:   $PRODUCT ${TAG#v}"
+    # Before 2.01, multiACE does not support firmware 2.2.
+    if [ "$OPT_ORIGINAL" = 1 ] && [ "$(helper firmware "$FIRMWARE" "$FW_MIN" 2.2)" = new ] \
+        && [ "$(helper compare "$TAG" 2.01)" = older ]; then
+        fail 1 "multiACE ${TAG#v} does not support the printer's firmware $FIRMWARE. Nothing was changed." \
+            "Choose a newer release with --original --version v2.01.1."
+    fi
 }
 
 # Sets ACTION and, when the user must agree first, QUESTION.
@@ -680,7 +689,8 @@ make_backup() {
     : >"$WORK/backup.list"
     add_backup "$_cfg/printer.cfg"
     add_backup "$_cfg/extended"
-    for _f in "$EXTRAS"/ace*.py "$EXTRAS"/filament_feed*.py "$EXTRAS"/filament_switch_sensor*.py \
+    add_backup "$_cfg/persistent/multiace_spools.json"
+    for _f in "$EXTRAS"/ace*.py "$EXTRAS"/ace_tag_formats_data "$EXTRAS"/filament_feed*.py "$EXTRAS"/filament_switch_sensor*.py \
               "$KINEMATICS"/extruder*.py "$KLIPPY/mcu.py" "$KLIPPY/mcu.py.pre_multiace" \
               "$WEB" "$LAVA/multiace_update.sh" "$LAVA/multiace/tools/multiace_update.sh" \
               "$LAVA/bin/multiace_merge_cfg.py" /usr/local/bin/multiace_merge_cfg.py \
@@ -908,7 +918,7 @@ do_uninstall() {
     _u="$STATE_DIR/uninstall_multiace.sh"
     [ -f "$_u" ] || fail 1 "multiACE's uninstall program was not found at $_u." "Nothing was changed."
     require_idle
-    confirm "Remove multiACE from this printer? Unload the toolheads first. The spool list and settings are removed too, a backup is kept."
+    confirm "Remove multiACE from this printer? Unload the toolheads first. The settings are removed too, a backup is kept. The spool list and your own tag formats stay on the printer."
     make_backup
     require_idle
     cp "$_u" "$WORK/uninstall.sh"
@@ -921,6 +931,10 @@ do_uninstall() {
     need_restart
     say "multiACE is removed and the printer's own files are back."
     say "The firmware inside the ACE units was not changed."
+    [ ! -f "$CONFIG/persistent/multiace_spools.json" ] || say "The spool list was kept: $CONFIG/persistent/multiace_spools.json"
+    for _f in "$STATE_DIR"/tag_formats/*.json; do
+        if [ -f "$_f" ]; then say "Your own tag formats were kept: $STATE_DIR/tag_formats"; break; fi
+    done
     say "To put multiACE back with all settings: tar -xzf $BACKUP -C / && reboot"
     debug_left
     if [ "$OPT_REBOOT" = 0 ]; then say "Restart the printer to finish."; return 0; fi

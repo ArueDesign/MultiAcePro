@@ -1,0 +1,7 @@
+{
+  "schema": "tagformat/1",
+  "id": "nfc2klipper",
+  "name": "nfc2klipper",
+  "spec": "https://github.com/bofh69/nfc2klipper",
+  "match": {"ndef": {"text": "(?m)^SPOOL:(?P<spool_id>\\d+)"}}
+}

@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v2.00.1 runs all tests, builds the archive and
+# Pushing a tag such as v2.10.0 runs all tests, builds the archive and
 # publishes a release. install.sh and the update button in the page look for
 # exactly these two files: multiace-<tag>.tar.gz and multiace-<tag>.tar.gz.sha256
 

@@ -1,4 +1,4 @@
-"""Patch 0009: a Bambu Lab tag that already sits at the antenna when the read
+"""A Bambu Lab tag that already sits at the antenna when the read
 starts, with the shared-antenna neighbour occupied. Seen on the real unit."""
 import logging
 import unittest

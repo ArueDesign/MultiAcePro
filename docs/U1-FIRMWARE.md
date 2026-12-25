@@ -4,12 +4,12 @@ This page is about the firmware of the **printer**. The firmware of the ACE unit
 
 ## Which version works
 
-| Firmware on the printer | MultiAce Pro 2.00.1 |
+| Firmware on the printer | MultiAce Pro 2.10.0 |
 |---|---|
 | Stock older than 1.4 | No. Update the printer first. |
-| Stock 1.4 to 2.1 (including 2.1.2) | Yes, according to multiACE 2.00; not tested by us |
+| Stock 1.4 to 2.1 (including 2.1.2) | Yes, according to multiACE; not tested by us |
 | paxx12 Extended Firmware 2.1.2-paxx12-25 | Yes, this is the one we tested on a real printer |
-| Stock 2.2.0 | **No** |
+| Stock 2.2.0 | Yes, according to the pre-release multiACE 2.01.1; not tested by us |
 | Any later version | No, until a new release says so |
 
 The version is on the printer's screen under **Settings**, **About**, **Firmware Version**. The installer also shows it:
@@ -18,11 +18,9 @@ The version is on the printer's screen under **Settings**, **About**, **Firmware
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --check
 ```
 
-**Why not 2.2.0?** MultiAce Pro is based on multiACE 2.00, which replaces some Klipper files of the printer. The original project had to adapt these files for 2.2.0 and did so only in later versions. The files in this release could stop the printer from starting, so the installer refuses and changes nothing. The option `--yes` does not change that.
+**About 2.2.0.** MultiAce Pro replaces some Klipper files of the printer, so every new U1 firmware needs its own adaptation. For 2.2.0 this was done by decay71 in multiACE 2.01, which is still marked as a pre-release. MultiAce Pro 2.10.0 contains that work. We have not run it on a printer with 2.2.0 ourselves. If you do, please [tell us how it went](https://github.com/ArueDesign/MultiAcePro/issues).
 
-If your printer already has 2.2.0, wait for a newer MultiAce Pro release. The original project has pre-releases of multiACE 2.01 for stock 2.2.0; read [its release notes](https://github.com/decay71/multiACE/releases) first. We did not test going back from 2.2.0 to an older firmware.
-
-If you use MultiAce Pro, do not accept an update to 2.2.0 or later on the printer's screen until a release supports it.
+**Later versions.** The installer refuses firmware 2.3 and later and changes nothing, because the replaced files could stop the printer from starting. The option `--yes` does not change that. Do not accept such an update on the printer's screen until a release of MultiAce Pro supports it.
 
 ## Stock or Extended Firmware
 
@@ -46,7 +44,7 @@ A firmware update replaces or removes the program files of MultiAce Pro. After i
 
 1. Check in the table above that the new version is supported.
 2. Unload all toolheads.
-3. Remove MultiAce Pro with the option `--uninstall`, see the [README](../README.md#go-back-or-uninstall). This also removes your settings, spool list and slot labels. Write down what you need, such as the tube lengths.
+3. Remove MultiAce Pro with the option `--uninstall`, see the [README](../README.md#go-back-or-uninstall). This also removes your settings and slot labels; the spool list and your own tag formats stay. Write down what you need, such as the tube lengths.
 4. Update the firmware as shown below.
 5. Switch Root Access on again if needed and run the install line.
 

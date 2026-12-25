@@ -1,0 +1,24 @@
+{
+  "schema": "tagformat/1",
+  "id": "json-generic",
+  "name": "JSON",
+  "note": "Any JSON record with a type or a spool number. Always asked last.",
+  "match": {"ndef": {"mime": "application/json"}},
+  "json": {
+    "material": ["type", "material"],
+    "subtype": ["subtype"],
+    "brand": ["brand", "vendor", "manufacturer"],
+    "color": ["color_hex", "color"],
+    "colors": ["additional_color_hexes"],
+    "color_name": ["color_name"],
+    "min_temp": ["min_temp", "nozzle_temp_min"],
+    "max_temp": ["max_temp", "nozzle_temp_max"],
+    "bed_temp": ["bed_temp"],
+    "bed_min_temp": ["bed_min_temp"],
+    "bed_max_temp": ["bed_max_temp"],
+    "weight_g": ["weight", "weight_g", "net_weight_g"],
+    "diameter_mm": ["diameter", "diameter_mm"],
+    "density": ["density"],
+    "spool_id": ["spool_id", "sm_id"]
+  }
+}

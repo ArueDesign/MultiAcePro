@@ -41,6 +41,8 @@
 import json
 import logging
 
+from . import ace_tag_formats as tag_formats
+
 PARK_STEP_MM = 20        # feed per probe step (Simon-CR: 15-25 works)
 PARK_SPEED = 40          # mm/s. Faster only shortens the time BETWEEN probe
                          # points - the probe is stationary after each step,
@@ -152,6 +154,13 @@ MF_TRIES = 3             # each further try sits CENTER_MM deeper
 # date, length) is read only for DUMP=1.
 BAMBU_BLOCKS = ((0, (1, 2)), (1, (4, 5)))
 BAMBU_DUMP_BLOCKS = ((3, (12, 14)),)
+# Read after the record is complete: block 6 (temperatures and drying, same
+# sector as 4 and 5) and block 9 (the number both chips of one roll share).
+# Their failure costs only these values.
+BAMBU_EXTRA_BLOCKS = ((1, (6,)), (2, (9,)))
+MF_EXTRA_MIN_S = 3.0     # s left of the budget, or the extra blocks are skipped
+MF_FORMAT_BUDGET_S = 5.0     # tag formats on a MIFARE card, all keys together
+MF_FORMAT_KEYS = 3
 RC_MAX_MM_STAGE2 = None   # follow the caller's max_mm
 # op 6 select status meaning
 SELECT_OK = 0
@@ -444,7 +453,10 @@ class AceTagReader:
 
     def _rc_read_page(self, idx, slot, page, dbg=None):
         """One NTAG READ (0x30) of `page`: returns the 16 bytes it yields
-        (pages page..page+3) as a list. `dbg` logs the raw reply when set."""
+        (pages page..page+3) as a list. `dbg` logs the raw reply when set.
+        A failed read returns zeros as well; `_page_ok` tells it from a
+        page that holds zeros."""
+        self._page_ok = False
         for i, b in enumerate([0x30, page & 0xFF]):
             self._rc(idx, slot, 2, i, b)
         st = self._rc(idx, slot, 3, 2, PCD_TRANSCEIVE)
@@ -475,6 +487,7 @@ class AceTagReader:
                              % (page, i))
                 return [0] * 16
             pg.append(b)
+        self._page_ok = True
         if dbg:
             dbg('rc522[dbg] READ p%d: status=%s rx_bits=%s bytes=%s'
                 % (page, self._hx(st), self._hx(bits), bytes(pg).hex()))
@@ -530,56 +543,57 @@ class AceTagReader:
 
     @staticmethod
     def _openspool_decode(data):
-        """Parse an OpenSpool NDEF tag (openspool.io): NDEF-message TLV
-        (0x03) -> MIME record 'application/json' -> JSON with type /
-        color_hex / brand / min_temp / max_temp. Verified against a real
-        tag. Returns an identity dict or None
-        (not OpenSpool / unparseable). Robust: skips NULL and lock/memory
-        TLVs, tolerates the 3-byte length form."""
-        try:
-            i, n = 0, len(data)
-            while i < n:
-                t = data[i]
-                if t == 0x00:            # NULL padding
-                    i += 1; continue
-                if t == 0x03:            # NDEF message TLV
-                    break
-                if t == 0xFE:            # terminator, no NDEF
-                    return None
-                if t in (0x01, 0x02):    # lock / memory-control TLV
-                    i += 2 + data[i + 1]; continue
-                return None
-            else:
-                return None
-            ln = data[i + 1]
-            if ln == 0xFF:
-                ln = (data[i + 2] << 8) | data[i + 3]; p = i + 4
-            else:
-                p = i + 2
-            msg = data[p:p + ln]
-            hdr = msg[0]
-            tl = msg[1]
-            if hdr & 0x10:               # SR: 1-byte payload length
-                pl = msg[2]; off = 3
-            else:
-                pl = int.from_bytes(msg[3:7], 'big'); off = 6
-            typ = msg[off:off + tl]; off += tl
-            payload = msg[off:off + pl]
-            if typ != b'application/json':
-                return None
-            j = json.loads(payload.decode('utf-8', 'replace'))
-            if str(j.get('protocol', '')).lower() != 'openspool':
-                return None
-            return {
-                'material': AceTagReader._join_subtype(
-                    j.get('type'), j.get('subtype')),
-                'color': (j.get('color_hex') or '').lstrip('#').upper()[:6],
-                'vendor': (j.get('brand') or '').strip(),
-                'min_temp': j.get('min_temp'),
-                'max_temp': j.get('max_temp'),
-            }
-        except (IndexError, ValueError, TypeError, UnicodeError):
-            return None
+        """Parse an OpenSpool tag (openspool.io): an NDEF record
+        'application/json' with type / color_hex / brand / min_temp /
+        max_temp. Returns an identity dict, or None (not OpenSpool, not
+        completely there, unparseable). 'info' holds the extra fields for
+        the slot's tag_info."""
+        for tnf, rtype, payload in tag_formats.ndef_records(data):
+            if tnf != 2 or rtype.lower() != 'application/json':
+                continue
+            try:
+                j = json.loads(payload.decode('utf-8', 'replace'))
+                if str(j.get('protocol', '')).lower() != 'openspool':
+                    continue
+                return {
+                    'material': AceTagReader._join_subtype(
+                        j.get('type'), j.get('subtype')),
+                    'color': (j.get('color_hex') or '').lstrip(
+                        '#').upper()[:6],
+                    'vendor': (j.get('brand') or '').strip(),
+                    'min_temp': j.get('min_temp'),
+                    'max_temp': j.get('max_temp'),
+                    'info': AceTagReader._tag_info('openspool', {
+                        'material': j.get('type'),
+                        'subtype': j.get('subtype'),
+                        'brand': j.get('brand'),
+                        'color': j.get('color_hex'),
+                        'colors': j.get('additional_color_hexes'),
+                        'min_temp': j.get('min_temp'),
+                        'max_temp': j.get('max_temp'),
+                        'bed_min_temp': j.get('bed_min_temp'),
+                        'bed_max_temp': j.get('bed_max_temp'),
+                        'weight_g': j.get('weight'),
+                        'diameter_mm': j.get('diameter'),
+                        'spool_id': j.get('spool_id')}),
+                }
+            except (AttributeError, RecursionError, ValueError, TypeError):
+                continue
+        return None
+
+    # Names of the formats this code reads itself (tag_info.format_name).
+    FORMAT_NAMES = {'openspool': 'OpenSpool', 'anycubic': 'Anycubic',
+                    'bambu': 'Bambu Lab', 'snapmaker': 'Snapmaker'}
+
+    @staticmethod
+    def _tag_info(fmt, raw):
+        """The slot's tag_info for a format read in code: the same cleaned
+        fields as from a format file. None when nothing is left."""
+        info = tag_formats.tidy(raw)
+        if info is not None:
+            info['format'] = fmt
+            info['format_name'] = AceTagReader.FORMAT_NAMES.get(fmt, fmt)
+        return info
 
     @staticmethod
     def _openspool_encode(material, color_hex, brand='',
@@ -624,7 +638,8 @@ class AceTagReader:
     #   p23    factory 50/250 (meaning unknown, Sm-app 0) - left 0
     #   p24    u16 nozzle min, u16 nozzle max
     #   p28    factory repeats p24 - left 0
-    #   p29    u16 dry temp, u16 dry hours (Sm-app 50/60, factory 0)
+    #   p29    u16 bed min, u16 bed max (OpenRFID, FilaMan and ACE-RFID agree,
+    #          a factory PLA tag holds 55/65; Sm-app 50/60) - left 0
     #   p30    u16 diameter*100 (175), u16 length m
     #   p31    u16 weight g
     # No checksum anywhere (all three tags are zero elsewhere). The firmware
@@ -673,18 +688,27 @@ class AceTagReader:
 
     @classmethod
     def _anycubic_decode(cls, data):
-        """Parse the Anycubic layout (for the write verify). Returns
-        {'sku','brand','material','color'} or None."""
+        """Parse the Anycubic layout. Returns {'sku','brand','material',
+        'color'} plus 'info' (the extra fields for tag_info) or None."""
         import struct
         if len(data) < 68 or bytes(data[0:2]) != cls.ANY_MAGIC:
             return None
         def _s(a):
             return bytes(data[a:a + 20]).split(b'\x00', 1)[0].decode(
                 'utf-8', 'replace')
+        def _u(a):
+            return (struct.unpack('<H', bytes(data[a:a + 2]))[0]
+                    if len(data) >= a + 2 else 0)
         a_, b, g, r = data[64:68]
+        color = '%02X%02X%02X' % (r, g, b)
         return {'version': struct.unpack('<H', bytes(data[2:4]))[0],
                 'sku': _s(4), 'brand': _s(24), 'material': _s(44),
-                'color': '%02X%02X%02X' % (r, g, b)}
+                'color': color,
+                'info': cls._tag_info('anycubic', {
+                    'brand': _s(24), 'material': _s(44), 'color': color,
+                    'min_temp': _u(80), 'max_temp': _u(82),
+                    'bed_min_temp': _u(100), 'bed_max_temp': _u(102),
+                    'diameter_mm': _u(104) / 100.0, 'weight_g': _u(108)})}
 
     # NTAG capability-container user-size (byte 2 of the CC * 8). Config /
     # lock pages sit just past the user area and must NEVER be written.
@@ -1557,6 +1581,7 @@ class AceTagReader:
                                    else uid1) or uid1,
                            'subtype': ''}
                     self._note_fmt(idx, slot, fmt)
+                    self._note_info(idx, slot, uid1, dec.get('info'))
                     ace._v2_store_filament_read(idx, slot, res, uid=uid1,
                                                 fmt=fmt)
                     self._note_uid(idx, slot, uid1)
@@ -1593,7 +1618,7 @@ class AceTagReader:
         their depth/restore accounting)."""
         ace = self.ace
         uid = ''
-        os = None
+        tag = None          # what _read_ntag found
         moved = 0
         # Cleared here, set by _finish_present when a card answered the
         # sweep but yielded neither UID nor identity - the transport sweep
@@ -1649,9 +1674,24 @@ class AceTagReader:
                         % ('answered' if self._answered(res) else 'nothing'))
             if self._answered(res):
                 break
-            os = self._read_openspool(idx, slot, respond)
-            if os and os.get('material') and uid:
+            tag = self._read_ntag(idx, slot, respond)
+            if uid and self._ntag_known(tag):
                 break
+            if uid and tag['complete']:
+                # Every page came through and nothing knows the content:
+                # read it once more right here. The same bytes twice are no
+                # reading error, further tries (a position change and a pause
+                # each) cannot find more.
+                again = self._read_ntag(idx, slot, respond)
+                if self._ntag_known(again):
+                    tag = again
+                    break
+                if again['complete'] and again['data'] == tag['data']:
+                    # The firmware has formats of its own: ask it again too.
+                    res = self._identify(idx, slot)
+                    if not self._answered(res):
+                        res = None
+                    break
             res = None
         if reject_uid:
             _sent = (self._sentinel_uid(res)
@@ -1678,13 +1718,14 @@ class AceTagReader:
                                  'BCC-verified)', idx, slot, sent, uid)
                 respond('rc522: firmware read only a UID for card %s - '
                         'decoding the pages here' % uid)
-                own = self._read_own_anycubic(idx, slot, respond)
-                if own is not None:
-                    res = own            # the Anycubic branch below ingests
-                else:
-                    if os is None:
-                        os = self._read_openspool(idx, slot, respond)
-                    res = None           # UID-only / OpenSpool tail below
+                if tag is None or not (tag['complete']
+                                       or self._ntag_known(tag)):
+                    self._rc(idx, slot, 6)       # re-SELECT for raw ops
+                    tag = self._read_ntag(idx, slot, respond)
+                    if not self._ntag_known(tag) and not tag['complete']:
+                        self._rc(idx, slot, 6)
+                        tag = self._read_ntag(idx, slot, respond)
+                res = None               # the tail below takes `tag`
             else:
                 # MIFARE (Bambu): raw page reads fail (NAK junk), so the
                 # firmware sentinel is the only UID source; our own read
@@ -1705,6 +1746,9 @@ class AceTagReader:
                             'spool (card UID %s)'
                             % ((rec['type'],) + tuple(rec['color'])
                                + (rec['weight_g'], uid)))
+                    self._note_info(idx, slot, uid, self._tag_info(
+                        'bambu', rec.get('info') or {}),
+                        rec.get('tray_uid', ''))
                     self._note_fmt(idx, slot, 'bambu')
                     self._note_uid(idx, slot, uid)
                     # Binds by the UID (sku = UID, as every other tag
@@ -1712,6 +1756,11 @@ class AceTagReader:
                     ace._v2_store_filament_read(
                         idx, slot, dict(rec, sku=uid), uid=uid, fmt='bambu')
                     return moved
+                dec = self._read_mifare_formats(idx, slot, uid)
+                if dec is not None:
+                    self._store_decoded(idx, slot, uid, dec, respond)
+                    return moved
+                self._note_info(idx, slot, uid, None)
                 respond('rc522: card UID %s (MIFARE, no readable pages)'
                         % (uid or '?'))
                 self._forget_identity(idx, slot, uid)
@@ -1719,6 +1768,12 @@ class AceTagReader:
                 self._note_uid(idx, slot, uid)
                 self._bind_uid(idx, slot, uid, respond)
                 return moved
+        if not self._answered(res) and tag:
+            if tag['complete']:
+                self._note_capture(idx, slot, uid, 'ntag', 4, tag['data'],
+                                   self._ntag_format(tag))
+            if tag['own'] is not None:
+                res = tag['own']     # the Anycubic layout, read by ourselves
         if self._answered(res):
             if (res.get('type') or '').strip():
                 _nat = getattr(ace, '_native_tag_format',
@@ -1756,6 +1811,7 @@ class AceTagReader:
                 _fmt = (getattr(ace, '_native_tag_format', lambda _s: '')(
                     res.get('sku')) or 'anycubic')
                 self._note_fmt(idx, slot, _fmt)
+                self._note_info(idx, slot, uid, res.get('info'))
                 if _sp is not None:
                     ace._v2_store_filament_read(idx, slot, res, uid=uid,
                                                 prebound=_sp, fmt=_fmt)
@@ -1771,11 +1827,49 @@ class AceTagReader:
                         self._bind_uid(idx, slot, uid, respond,
                                        unbind=False)
                 return moved
-        self._note_fmt(idx, slot, 'openspool' if (os and os.get('material'))
-                       else ('unknown' if uid else ''))
+        os = (tag or {}).get('os')
+        dec = (tag or {}).get('dec')
+        self._note_fmt(idx, slot, self._ntag_format(tag) if uid or os or dec
+                       else '')
+        self._note_info(idx, slot, uid, os.get('info') if os else dec)
         self._note_uid(idx, slot, uid)
-        self._finish_present(idx, slot, uid, os, respond)
+        self._finish_present(idx, slot, uid, os, respond, dec)
         return moved
+
+    @staticmethod
+    def _ntag_known(tag):
+        return bool(tag and (tag['own'] or tag['os'] or tag['dec']))
+
+    @staticmethod
+    def _ntag_format(tag):
+        if not tag:
+            return 'unknown'
+        return ('anycubic' if tag['own'] else 'openspool' if tag['os']
+                else tag['dec']['format'] if tag['dec'] else 'unknown')
+
+    def _note_info(self, idx, slot, uid, info, tray=''):
+        """Hand the extra fields of this read to ace.py (slot tag_info), None
+        clears those of the last one. getattr = deploy skew."""
+        fn = getattr(self.ace, '_tag_info_note', None)
+        if fn is None:
+            return
+        try:
+            fn(idx, slot, uid, info, tray)
+        except Exception:
+            logging.exception('[multiACE] [rc522] tag info')
+
+    def _note_capture(self, idx, slot, uid, kind, first, data, fmt):
+        """Raw data of this read for the capture file (format page)."""
+        fn = getattr(self.ace, '_tag_capture_note', None)
+        if fn is None or not uid:
+            return
+        try:
+            fn(idx, slot, uid, kind, first, data, fmt)
+        except Exception:
+            logging.exception('[multiACE] [rc522] tag capture')
+
+    def _registry(self):
+        return tag_formats.current()
 
     def _note_fmt(self, idx, slot, fmt):
         """Tag format of the last read at (idx, slot) - anycubic /
@@ -2055,41 +2149,85 @@ class AceTagReader:
         if bound is not None:
             respond('rc522: bound to spool %s' % ace._spool_label(bound))
 
-    def _read_own_anycubic(self, idx, slot, respond):
-        """Decode the Anycubic layout from the NTAG user pages with OUR
-        reader (the writer's own verify decoder), for a tag the firmware
-        identify could not decode. Returns an identify-shaped dict
-        (type / brand / sku / color / subtype) or None."""
+    def _read_pages(self, idx, slot, log, first, last):
+        """The user pages first..last as (bytes, complete). A page that does
+        not come is asked once more after a re-SELECT (a refused READ leaves
+        the card unselected); still nothing ends the read there, so the bytes
+        are always the real start of the memory."""
+        data = bytearray()
+        for page in range(first, last + 1, 4):
+            pg = self._rc_read_page(idx, slot, page)
+            if not self._page_ok and self._rc_select(idx, slot):
+                self._rc_setup_crc(idx, slot)
+                pg = self._rc_read_page(idx, slot, page)
+            if not self._page_ok:
+                return bytes(data), False
+            data += bytes(pg)
+            if log:
+                log('rc522: p%02d-%02d %s' % (page, page + 3,
+                                              bytes(pg).hex()))
+        return bytes(data), True
+
+    def _read_ntag(self, idx, slot, respond):
+        """Read the NTAG user pages of the card in the field and decode them
+        here. Returns {'data', 'complete', 'own', 'os', 'dec'}: the Anycubic
+        layout in the shape of an identify reply, OpenSpool, or the result of
+        a tag format file; at most one of the three is set.
+
+        Pages 4-39 are always read, also behind a short NDEF message: some
+        makers (Elegoo) keep the filament data there. A longer NDEF message
+        is read to its end. Logs the raw pages when DUMP is on."""
+        log = respond if (self._dump or self._debug) else None
+        data, ok = self._read_pages(idx, slot, log, 4, 39)
+        out = {'data': data, 'complete': ok, 'own': None, 'os': None,
+               'dec': None}
+        if ok:
+            last = self._ndef_last_page(data)
+            if last > 39:
+                more, ok = self._read_pages(idx, slot, log, 40, last)
+                out['data'] = data = data + more
+                out['complete'] = ok
+        if not data:
+            return out
         try:
-            self._rc(idx, slot, 6)               # re-SELECT for raw ops
-            pages = self._rc_read_userdata(idx, slot, respond=None)
-            dec = self._anycubic_decode(pages)
+            if data[:2] == self.ANY_MAGIC:
+                if out['complete']:
+                    out['own'] = self._own_anycubic(data)
+            else:
+                os = self._openspool_decode(data)
+                if os and os.get('material'):
+                    out['os'] = os
+                else:
+                    # Raw layouts need every page: a missing one would only
+                    # look like missing values. An NDEF record that is not
+                    # completely there does not match by itself.
+                    out['dec'] = tag_formats.decode(
+                        data, '', self._registry(),
+                        partial=not out['complete'])
         except Exception as e:
-            respond('rc522: own page decode failed: %s' % e)
-            return None
+            logging.info('[multiACE] [rc522] MMU %d slot %d: page decode '
+                         'failed (ignored): %s', idx, slot, e)
+        return out
+
+    def _own_anycubic(self, pages):
+        """The Anycubic layout from the user pages with OUR decoder (the
+        writer's own verify decoder), for a tag the firmware identify could
+        not decode. Returns an identify-shaped dict (type / brand / sku /
+        color / subtype) or None."""
+        dec = self._anycubic_decode(pages)
         if not dec or not (dec.get('material') or '').strip():
             return None
-        col = dec.get('color') or ''
-        try:
-            rgb = [int(col[0:2], 16), int(col[2:4], 16),
-                   int(col[4:6], 16)] if len(col) == 6 else [0, 0, 0]
-        except ValueError:
-            rgb = [0, 0, 0]
         return {'type': dec['material'], 'brand': dec.get('brand', ''),
-                'sku': dec.get('sku', ''), 'color': rgb, 'subtype': '',
-                'code': 0}
+                'sku': dec.get('sku', ''), 'color': self._rgb(dec['color']),
+                'subtype': '', 'code': 0, 'info': dec.get('info')}
 
-    def _read_openspool(self, idx, slot, respond):
-        """Read the NTAG user pages of a present foreign card and decode
-        OpenSpool. Logs the raw pages when DUMP is on (schema work).
-        Returns the identity dict or None (not OpenSpool / MIFARE / empty)."""
-        log = respond if (self._dump or self._debug) else None
-        head = self._rc_read_userdata(idx, slot, respond=log, last=7)
-        last = self._ndef_last_page(head)
-        if last <= 7:
-            return self._openspool_decode(head)
-        return self._openspool_decode(head + self._rc_read_userdata(
-            idx, slot, respond=log, first=8, last=last))
+    @staticmethod
+    def _rgb(col):
+        try:
+            return [int(col[0:2], 16), int(col[2:4], 16),
+                    int(col[4:6], 16)] if len(col) == 6 else [0, 0, 0]
+        except ValueError:
+            return [0, 0, 0]
 
     def _openspool_full(self, idx, slot, uid, res, respond):
         """The ACE2-Open firmware decodes an OpenSpool tag itself but passes
@@ -2106,10 +2244,15 @@ class AceTagReader:
                 self._mf_cleanup(idx, slot)
             if self._rc_read_uid(idx, slot) != uid:
                 return res
-            own = self._read_openspool(idx, slot, respond)
+            tag = self._read_ntag(idx, slot, respond)
+            if tag['complete']:
+                self._note_capture(idx, slot, uid, 'ntag', 4, tag['data'],
+                                   self._ntag_format(tag))
+            own = tag['os']
             if own and own.get('material'):
                 res = dict(res, type=own['material'],
-                           brand=own.get('vendor') or res.get('brand', ''))
+                           brand=own.get('vendor') or res.get('brand', ''),
+                           info=own.get('info'))
         except Exception as e:
             logging.info('[multiACE] [rc522] MMU %d slot %d: OpenSpool brand '
                          'and sub-type not read (%s)', idx, slot, e)
@@ -2177,28 +2320,49 @@ class AceTagReader:
             self._mf_op(idx, slot, 2, i, b)
         self._mf_op(idx, slot, 3, len(frame), command)
 
-    def _mf_session(self, idx, slot, uid, key_for, plan):
+    def _mf_session(self, idx, slot, uid, key_for, plan, extra=()):
         """One pass over `plan`; returns {block: 16 bytes}. A card with
         another UID (the neighbour's) cannot pass the authentication: the
-        key and the frame both come from `uid`."""
+        key and the frame both come from `uid`. `extra` is read behind it
+        when time is left; its first failure ends the pass and costs only
+        what is missing then."""
         blocks = {}
         self._mf_wake(idx, slot)
+        sector = None
         for sector, wanted in plan:
-            self._mf_send(idx, slot,
-                          bytes(bytearray([0x60, sector * 4]))
-                          + key_for(uid, sector) + uid, PCD_MFAUTHENT)
-            if not self._mf_op(idx, slot, 0, REG_STATUS2) & MF_CRYPTO1_ON:
-                raise _MfError('sector %d: key refused or card out of '
-                               'range' % sector)
-            for blk in wanted:
-                self._mf_send(idx, slot, bytes(bytearray([0x30, blk])),
-                              PCD_TRANSCEIVE)
-                bits = self._mf_op(idx, slot, 5)
-                if bits != 0x80:
-                    raise _MfError('block %d: %d of 128 bits' % (blk, bits))
-                blocks[blk] = bytes(bytearray(
-                    self._mf_op(idx, slot, 4, i) for i in range(16)))
+            self._mf_auth(idx, slot, uid, key_for, sector)
+            self._mf_read(idx, slot, wanted, blocks)
+        try:
+            for sec, wanted in extra:
+                if (self._mf_deadline - self.ace.reactor.monotonic()
+                        < MF_EXTRA_MIN_S):
+                    break
+                if sec != sector:
+                    self._mf_auth(idx, slot, uid, key_for, sec)
+                    sector = sec
+                self._mf_read(idx, slot, wanted, blocks)
+        except _MfError as e:
+            logging.info('[multiACE] [rc522] MMU %d slot %d: extra blocks '
+                         'not read (%s), the record is complete', idx, slot, e)
         return blocks
+
+    def _mf_auth(self, idx, slot, uid, key_for, sector):
+        self._mf_send(idx, slot,
+                      bytes(bytearray([0x60, sector * 4]))
+                      + key_for(uid, sector) + uid, PCD_MFAUTHENT)
+        if not self._mf_op(idx, slot, 0, REG_STATUS2) & MF_CRYPTO1_ON:
+            raise _MfError('sector %d: key refused or card out of '
+                           'range' % sector)
+
+    def _mf_read(self, idx, slot, wanted, blocks):
+        for blk in wanted:
+            self._mf_send(idx, slot, bytes(bytearray([0x30, blk])),
+                          PCD_TRANSCEIVE)
+            bits = self._mf_op(idx, slot, 5)
+            if bits != 0x80:
+                raise _MfError('block %d: %d of 128 bits' % (blk, bits))
+            blocks[blk] = bytes(bytearray(
+                self._mf_op(idx, slot, 4, i) for i in range(16)))
 
     def _mf_cleanup(self, idx, slot):
         """Always runs: Crypto1 off (else the reader encrypts every later
@@ -2274,7 +2438,7 @@ class AceTagReader:
                 self._mf_deadline = deadline
                 try:
                     blocks = self._mf_session(idx, slot, raw, _Bambu.key_for,
-                                              plan)
+                                              plan, BAMBU_EXTRA_BLOCKS)
                 finally:
                     self._mf_cleanup(idx, slot)
                 if self._dump:
@@ -2308,7 +2472,74 @@ class AceTagReader:
                      ace.reactor.monotonic() - t0)
         return None, moved
 
-    def _finish_present(self, idx, slot, uid, os, respond):
+    def _read_mifare_formats(self, idx, slot, uid):
+        """A MIFARE card that is no Bambu Lab one, for the tag formats with
+        a public key (QIDI): one try per key and block, no lane motion, a
+        few seconds at most. Returns the decoded fields or None."""
+        try:
+            reg = self._registry()
+            plan = tag_formats.mifare_plan(reg)[:MF_FORMAT_KEYS]
+            if (not plan or not self._is_single_uid(uid)
+                    or not self.ace._cap(idx, 'rc522_tunnel')):
+                return None
+            raw = bytes(bytearray.fromhex(uid))
+            deadline = self.ace.reactor.monotonic() + MF_FORMAT_BUDGET_S
+            for key, block in plan:
+                self._mf_tx = None
+                self._mf_deadline = deadline
+                blocks = {}
+                try:
+                    blocks = self._mf_session(
+                        idx, slot, raw, lambda _u, _s, key=key: key,
+                        ((block // 4, (block,)),))
+                except _MfTimeout:
+                    break
+                except _MfError:
+                    continue
+                finally:
+                    self._mf_cleanup(idx, slot)
+                dec = tag_formats.decode_mifare(blocks, uid, reg)
+                self._note_capture(idx, slot, uid, 'mifare', block,
+                                   blocks[block],
+                                   dec['format'] if dec else 'unknown')
+                if dec is not None:
+                    return dec
+        except Exception:
+            logging.exception('[multiACE] [rc522] MIFARE formats')
+        return None
+
+    def _store_decoded(self, idx, slot, uid, dec, respond):
+        """Ingest what a tag format file decoded: the identity like any
+        other host read, bound by the card UID, or by the Spoolman number the
+        tag names. A tag without a material only binds."""
+        ace = self.ace
+        self._note_fmt(idx, slot, dec['format'])
+        self._note_info(idx, slot, uid, dec)
+        self._note_uid(idx, slot, uid)
+        link = getattr(ace, '_tag_spool_code', lambda _d: '')(dec)
+        what = ' '.join(x for x in (
+            self._join_subtype(dec.get('material'), dec.get('subtype')),
+            dec.get('brand'),
+            '#' + dec['color'] if dec.get('color') else '',
+            'spool %d' % dec['spool_id'] if dec.get('spool_id') else '')
+            if x)
+        respond('rc522: %s tag: %s (UID %s)' % (dec['format_name'], what,
+                                                uid or '?'))
+        if dec.get('material'):
+            ace._v2_store_filament_read(idx, slot, {
+                'type': self._join_subtype(dec['material'],
+                                           dec.get('subtype')),
+                'color': self._rgb(dec.get('color') or ''),
+                'brand': dec.get('brand', ''), 'sku': link or uid or '',
+                'weight_g': dec.get('weight_g', 0), 'subtype': ''},
+                uid=uid, fmt=dec['format'])
+            return
+        self._forget_identity(idx, slot, uid)
+        bound = ace._spool_bind_tag_codes(idx, slot, uid, link)
+        if bound is not None:
+            respond('rc522: bound to spool %s' % ace._spool_label(bound))
+
+    def _finish_present(self, idx, slot, uid, os, respond, dec=None):
         """A foreign card was SELECTed (stage 2). With OpenSpool data decoded
         (material/color/brand from the NDEF), feed the FULL identity through
         the normal ingest (identity + display + bind + Spoolman kick), sku =
@@ -2317,14 +2548,12 @@ class AceTagReader:
         'matches no table entry' line the web adopts from). No identity is
         invented when neither is available."""
         ace = self.ace
+        if dec:
+            self._store_decoded(idx, slot, uid, dec, respond)
+            return
         if os and os.get('material'):
             col = os.get('color') or ''
-            try:
-                rgb = [int(col[0:2], 16), int(col[2:4], 16),
-                       int(col[4:6], 16)] if len(col) == 6 else [0, 0, 0]
-            except ValueError:
-                rgb = [0, 0, 0]
-            res = {'type': os['material'], 'color': rgb,
+            res = {'type': os['material'], 'color': self._rgb(col),
                    'brand': os.get('vendor', ''), 'sku': uid or '',
                    'subtype': ''}
             respond('rc522: OpenSpool tag: %s %s #%s (UID %s)'

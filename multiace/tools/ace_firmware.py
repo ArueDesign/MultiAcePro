@@ -96,7 +96,7 @@ class Api:
         got = self.call("/acefw/inspect", {"upload_id": up["upload_id"]})
         if got.get("password_required"):
             raise Fail("This .swu file is locked. Choose it on the page under "
-                       "Config, Devices, ACE firmware, type its password "
+                       "Devices, Update firmware, type its password "
                        "there and start this command again without --file.")
         return got.get("version") or ""
 

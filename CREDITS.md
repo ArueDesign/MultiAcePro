@@ -6,7 +6,7 @@ If you want to support the person who wrote most of this program, support decay7
 
 ## The base
 
-- **[decay71](https://github.com/decay71)** wrote [multiACE](https://github.com/decay71/multiACE) (GPL-3.0). MultiAce Pro is a fork of its version 2.00. The drivers, the swap logic, the calibration, the preflight, the updater, the web backend and nearly all functions of the page are the work of decay71 and the contributors below.
+- **[decay71](https://github.com/decay71)** wrote [multiACE](https://github.com/decay71/multiACE) (GPL-3.0). MultiAce Pro started from its version 2.00 and contains the changes of 2.01.1. The drivers, the swap logic, the calibration, the preflight, the updater, the web backend and nearly all functions of the page are the work of decay71 and the contributors below.
 - **[BlackFrogKok](https://github.com/BlackFrogKok)** wrote [SnapAce](https://github.com/BlackFrogKok/SnapAce) (GPL-3.0), the first integration of the ACE Pro with the Snapmaker U1. multiACE started from it.
 - **[paxx12](https://github.com/paxx12)** and contributors make the [Snapmaker U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) (GPL-3.0). Our tests ran on it, and its guides explain SSH, updates and recovery on the U1.
 
@@ -24,6 +24,11 @@ If you want to support the person who wrote most of this program, support decay7
 - **[Bambu-Research-Group/RFID-Tag-Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)** explains how Bambu Lab tags are built and read. Our Bambu Lab reader follows this guide.
 - **[DnG-Crafts/ACE-RFID](https://github.com/DnG-Crafts/ACE-RFID)** decoded the layout of the Anycubic tags.
 - **[OpenSpool](https://github.com/spuder/OpenSpool)** is the open tag format that we read and write. Project page: <https://openspool.io>
+- **[TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide)** publishes its format and its lists of materials and brands (CC0-1.0). Parts of these lists are included.
+- **[OpenTag3D](https://opentag3d.info)** publishes an open format for filament tags. We read the versions 0, 1 and 2.
+- **[SpoolEase](https://github.com/yanshay/SpoolEase)** and **[nfc2klipper](https://github.com/bofh69/nfc2klipper)** documented how they write their tags.
+- **[cjtallman/canvas-rfid-tool](https://github.com/cjtallman/canvas-rfid-tool)** documented the Elegoo tags, and **[DnG-Crafts/QIDI-RFID](https://github.com/DnG-Crafts/QIDI-RFID)** and the [QIDI wiki](https://wiki.qidi3d.com/en/QIDIBOX/RFID) the tags of the QIDI Box.
+- **[OpenRFID](https://github.com/suchmememanyskill/OpenRFID)** by suchmememanyskill (GPL-3.0) collects the content of real tags. Our tests use its samples.
 
 ## Contributors to multiACE
 
@@ -44,6 +49,8 @@ If you want to support the person who wrote most of this program, support decay7
 
 - **[Klipper](https://github.com/Klipper3d/klipper)** (GPL-3.0), the printer firmware that the U1 uses and that multiACE extends
 - **[Moonraker](https://github.com/Arksine/moonraker)** (GPL-3.0), the service between Klipper and the page
+- **[Spoolman](https://github.com/Donkie/Spoolman)** (MIT) by Donkie, the spool manager that MultiAce Pro can work with, not included
+- **[SpoolmanDB](https://github.com/Donkie/SpoolmanDB)** (MIT) by Donkie and contributors, the filament library in the page, included
 - **[Vue](https://github.com/vuejs/core)** (MIT), included in the page
 - **[Archivo](https://github.com/Omnibus-Type/Archivo)** (OFL-1.1) by The Archivo Project Authors, the typeface of the page, included
 - **[Pyodide](https://github.com/pyodide/pyodide)** (MPL-2.0), loaded by the browser for the print preflight, not included
@@ -51,7 +58,7 @@ If you want to support the person who wrote most of this program, support decay7
 
 ## MultiAce Pro
 
-[ARUÉ Design](https://aruedesign.ca) made the changes in this fork: the Bambu Lab reading on insert, the page design, the installer and the one-step ACE firmware update.
+[ARUÉ Design](https://aruedesign.ca) made the changes in this fork: the Bambu Lab reading on insert, the tag formats, the set-up of new spools, the page design, the installer and the one-step ACE firmware update.
 
 Did we forget you, or is something here wrong? Please open an [issue](https://github.com/ArueDesign/MultiAcePro/issues).
 

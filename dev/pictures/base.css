@@ -1,0 +1,15 @@
+@font-face { font-family: Archivo; src: url(../../multiace/web/frontend/fonts/archivo-latin.woff2); font-weight: 100 900; font-stretch: 62% 125%; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: transparent; }
+body { font: 500 15px/1.35 Archivo, system-ui, sans-serif; color: #1d1e1f; }
+#pic { position: relative; width: 880px; border-radius: 16px; overflow: hidden; background: linear-gradient(#dfe0dc, #cbccc7); }
+h1 { font-size: 21px; font-weight: 650; font-stretch: 112%; line-height: 1.2; }
+.mute { color: #505250; font-weight: 450; }
+.card { position: absolute; background: #ecece8; border: 1px solid #b6b7b2; border-radius: 12px; padding: 14px 16px; }
+.card b { display: block; font-size: 16px; font-weight: 650; margin-bottom: 4px; }
+.card p { font-size: 14px; color: #3c3e3f; font-weight: 450; }
+.pro { border: 2px solid #e39a12; background: #fbf3e0; }
+.spool { position: absolute; isolation: isolate; }
+.spool img { display: block; width: 100%; height: 100%; }
+.spool i { position: absolute; inset: 0; mix-blend-mode: multiply; -webkit-mask: var(--m) 0 0 / 100% 100%; mask: var(--m) 0 0 / 100% 100%; }
+svg { position: absolute; inset: 0; width: 100%; height: 100%; }

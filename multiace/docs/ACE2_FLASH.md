@@ -5,7 +5,7 @@ For the one-step update of MultiAce Pro see
 steps.
 
 An ACE 2 Pro can run one of three firmwares with multiACE. All of them are
-flashed from the web UI: **Config, Devices, ACE firmware**. This page says
+flashed from the web UI: **Devices**, then **Update firmware** on the card of the unit. This page says
 what each one is, where it comes from and how to get from one to another.
 
 For the ACE Pro (Gen 1) see [GEN1_FLASH.md](GEN1_FLASH.md).

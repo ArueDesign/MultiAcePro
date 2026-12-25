@@ -1,14 +1,10 @@
 """Loads the reader modules of this repo (`new`) and, for comparison, those
-of the unchanged multiACE v2.00 (`old`).
-
-v2.00 comes from MULTIACE_SRC (a folder with klipper/ and web/) or from the
-first commit of this repo, and must match checksums.json. Without either (a
-source archive, a shallow clone) SRC is None and only the tests that need
-v2.00 are skipped."""
+of the unmodified multiACE v2.00 (`old`), the first commit of this repo.
+Without the history (a source archive, a shallow clone) only the tests that
+compare with v2.00 are skipped."""
 import atexit
 import importlib
 import io
-import json
 import os
 import shutil
 import subprocess
@@ -20,41 +16,21 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-PATCHED = os.path.join(REPO, 'multiace')
+CODE = os.path.join(REPO, 'multiace')
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
-import apply as rfid_apply  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix='rfid-test-')
 atexit.register(shutil.rmtree, TMP, True)
 
 
-def _is_v200(root):
-    with open(rfid_apply.SUMS) as f:
-        sums = json.load(f)
-    try:
-        for p, want in sums.items():
-            with open(os.path.join(root, p), 'rb') as f:
-                if rfid_apply.sha(f.read()) != want['v2.00']:
-                    return False
-    except OSError:
-        return False
-    return True
-
-
 def _v200():
-    own = os.environ.get('MULTIACE_SRC')
-    if own:
-        if not _is_v200(own):
-            sys.exit('MULTIACE_SRC is not multiACE v2.00')
-        return own
     try:
         first = subprocess.check_output(
             ['git', '-C', REPO, 'rev-list', '--max-parents=0', 'HEAD'],
             stderr=subprocess.DEVNULL).decode().split()[0]
         tar = subprocess.check_output(
-            ['git', '-C', REPO, 'archive', first, 'multiace/klipper',
-             'multiace/web/backend', 'multiace/web/frontend/app.js'],
+            ['git', '-C', REPO, 'archive', first, 'multiace/klipper'],
             stderr=subprocess.DEVNULL)
     except (OSError, IndexError, subprocess.CalledProcessError):
         return None
@@ -62,7 +38,9 @@ def _v200():
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(root)
     root = os.path.join(root, 'multiace')
-    return root if _is_v200(root) else None
+    # A shallow clone has a first commit too, but not that one.
+    with open(os.path.join(root, 'klipper', 'extras', 'ace.py')) as f:
+        return root if 'MULTIACE_VERSION = "2.00"' in f.read() else None
 
 
 SRC = _v200()
@@ -82,10 +60,10 @@ def extras(root, name):
 
 
 def _no_old(module):
-    raise unittest.SkipTest('multiACE v2.00 is not here (MULTIACE_SRC)')
+    raise unittest.SkipTest('the history with multiACE v2.00 is not here')
 
 
-new = extras(PATCHED, 'mace_new')
+new = extras(CODE, 'mace_new')
 old = extras(SRC, 'mace_old') if SRC else _no_old
 
 
@@ -139,6 +117,11 @@ def make_ace(load, unit, caps=('rc522_tunnel', 'v2_command_set')):
     a.printer = types.SimpleNamespace(lookup_object=lambda n, d=None: d)
     a.save_variables = types.SimpleNamespace(allVariables={})
     a.spool_db_path = os.path.join(TMP, 'spools.json')
+    home = tempfile.mkdtemp(dir=TMP)
+    a.paths = {'tag_formats': os.path.join(home, 'tag_formats'),
+               'tag_captures': os.path.join(home, 'captures.json')}
+    if hasattr(a, '_tag_formats_load'):
+        a._tag_formats_load()
     a.spool_mode, a.spoolman_url = 'local', ''
     a._fa_log = types.SimpleNamespace(info=lambda *x: None)
     a._protocols = {0: object()}
@@ -147,8 +130,9 @@ def make_ace(load, unit, caps=('rc522_tunnel', 'v2_command_set')):
               '_v2_filament_info_pending', '_v2_rfid_rescan_pending',
               '_rescan_bind_pending', '_rescan_bind_targets', '_spools',
               '_spool_binding', '_gen1_tunnel_reads', '_rc_last_uid',
-              '_rc_last_fmt', '_spool_ident_fill', '_slot_overrides',
-              '_head_source', '_unit_place_of_idx'):
+              '_rc_last_fmt', '_rc_last_info', '_spool_ident_fill', '_slot_overrides',
+              '_head_source', '_unit_place_of_idx', '_spool_conflict_said',
+              '_head_tag_uid', '_head_tag_seen', 'head_manual', '_tray_cards'):
         setattr(a, n, {})
     a._unit_places = []
     a._known_main_types_cache = {

@@ -6,7 +6,7 @@ There is no warranty, to the extent permitted by law. See sections 15 and 16 of 
 
 ## A changed version of multiACE
 
-MultiAce Pro is a modified version of [multiACE](https://github.com/decay71/multiACE) 2.00, copyright (c) 2026 decay71 and contributors, GPL-3.0. It is not the original, and decay71 is not responsible for it. The first commit of the repository is the unchanged original, so every change can be seen in the history.
+MultiAce Pro is a modified version of [multiACE](https://github.com/decay71/multiACE), copyright (c) 2026 decay71 and contributors, GPL-3.0. It is not the original, and decay71 is not responsible for it. The first commit of the repository is the unchanged original 2.00, and multiACE 2.01.1 was merged later, so every change can be seen in the history.
 
 Files changed or added in December 2026, relative to the folder `multiace`:
 
@@ -19,9 +19,15 @@ Files changed or added in December 2026, relative to the folder `multiace`:
 | `i18n/tr.json` |
 | `i18n/zh.json` |
 | `install_multiace.sh` |
+| `uninstall_multiace.sh` |
 | `klipper/extras/ace.py` |
+| `klipper/extras/ace_gen1_tunnel.py` |
 | `klipper/extras/ace_protocol_ace2k.py` |
 | `klipper/extras/ace_rc522.py` |
+| `klipper/extras/ace_settings.py` |
+| `klipper/extras/ace_spool.py` |
+| `klipper/kinematics/extruder_ace.py` (from multiACE 2.01.1) |
+| `managed/` |
 | `tools/multiace_update.sh` |
 | `web/backend/main.py` |
 | `web/frontend/app.js` |
@@ -33,14 +39,22 @@ Files changed or added in December 2026, relative to the folder `multiace`:
 
 | Added |
 |---|
+| `klipper/extras/ace_tag_formats.py` |
+| `tag_formats/` |
 | `tools/ace_firmware.py` |
 | `web/backend/acefw_auto.py` |
 | `web/backend/filament_extra.json` |
+| `web/backend/filament_library.py` |
+| `web/backend/filament_library.txt.gz` (data of SpoolmanDB) |
+| `web/backend/spoolman_tags.py` |
+| `web/backend/tag_formats_store.py` |
 | `web/frontend/arue-ui.js` |
 | `web/frontend/arue.css` |
 | `web/frontend/fonts/` (Archivo) |
 | `web/frontend/img/` (pictures of the page) |
 | `web/frontend/stage.js` |
+| `web/frontend/tags.css` |
+| `web/frontend/tags.js` |
 
 The installer, the tests, the build script and the guides in the repository were added as well. When it is installed, multiACE replaces some files of the printer's Klipper with its own versions. The original files are kept on the printer.
 
@@ -53,8 +67,12 @@ The installer, the tests, the build script and the guides in the repository were
 | ACE 2 Pro updater, based on the work of hakimio, used in multiACE with permission | `web/backend/ace2_ota.py` | distributed by multiACE under GPL-3.0; hakimio's permission is quoted in the header of the file |
 | ACE2-Open patch data and method by Simon-CR | `web/backend/ace2_open_60_patch.json`, `web/backend/ace2_ota.py` | MIT, text below |
 | Flasher of ace2k 0.17.1 by tobecwb, unchanged | `web/backend/vendor/ace2k_flash.pyz` | GPL-3.0, [source](https://github.com/tobecwb/ace2k/tree/v0.17.1/firmware/tools/ace2k_flash) |
+| SpoolmanDB, filament data of 2026-12-24, shortened to the fields that the page shows | `web/backend/filament_library.txt.gz` | MIT, text below |
+| TigerTag lists of materials, brands and finishes | `tag_formats/data/` | [CC0-1.0](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), public domain |
 | Vue 3.4.21 | `web/frontend/vendor/vue.global.prod.js` | MIT, text below |
 | Archivo typeface | `web/frontend/fonts/` | SIL Open Font License 1.1, text below |
+
+The tests in the repository contain the content of real filament tags from [OpenRFID](https://github.com/suchmememanyskill/OpenRFID) (GPL-3.0) and from the research of Simon-CR (MIT). They are not part of a release.
 
 Everyone whose work this project uses is named in [CREDITS.md](CREDITS.md).
 
@@ -64,7 +82,7 @@ This project does not contain or host firmware files of Anycubic, Snapmaker or B
 
 ## Names and trademarks
 
-Snapmaker, Anycubic, Bambu Lab, Creality and all other product and company names belong to their owners. They are used only to describe what this software works with. MultiAce Pro is an independent project. It is not affiliated with, endorsed by or supported by any of these companies.
+Snapmaker, Anycubic, Bambu Lab, Creality, Elegoo, QIDI and all other product and company names belong to their owners. They are used only to describe what this software works with. MultiAce Pro is an independent project. It is not affiliated with, endorsed by or supported by any of these companies.
 
 ## Licence texts
 
@@ -93,6 +111,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+```
+
+### SpoolmanDB, MIT License
+
+```text
+MIT License
+
+Copyright (c) 2024 Donkie
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### Vue, MIT License

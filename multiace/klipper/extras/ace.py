@@ -22,13 +22,17 @@ from .ace_drivers import (DRIVERS, KNOWN_PROTOCOLS, read_enabled_drivers,
 from .ace_protocol import (GATE_UNKNOWN, GATE_EMPTY, GATE_AVAILABLE,
                            TELEMETRY_METHODS)
 from .ace_unit import caps_for, INSERT_MIDPRINT_MIN_FW
+try:
+    from . import ace_tag_formats as tag_formats
+except ImportError:         # a platform that mounts an older list of files
+    tag_formats = None
 
 # One move line of the rendered stock CONTROL_RETRACT_ACTION.
 _STOCK_PULL_MOVE_RE = re.compile(
     r'^G1\s+E(-?\d+(?:\.\d+)?)\s+F(\d+(?:\.\d+)?)$')
 from .ace_swap import (SwapMixin, RESUME_NOOP_WIPE_WINDOW,
                        PURGE_DOCK_EXTRA_DEFAULT)
-from .ace_settings import SettingsMixin, _load_i18n_catalog
+from .ace_settings import SettingsMixin, _load_i18n_catalog, sv_text
 from .ace_display import DisplayMixin
 from .ace_spool import (SpoolMixin, SPOOLLINK_RESOLVE_METHOD,
                         SPOOLLINK_STARTUP_CHECK_DELAY)
@@ -678,6 +682,9 @@ def _resolve_multiace_paths(config):
         'slot_overrides': os.path.join(multiace_cfg_dir, 'slot_overrides.json'),
         'i18n_primary': os.path.join(multiace_cfg_dir, 'i18n'),
         'spool_db': os.path.join(config_dir, 'persistent', 'multiace_spools.json'),
+        'tag_formats': os.path.join(multiace_cfg_dir, 'tag_formats'),
+        'tag_captures': os.path.join(config_dir, 'persistent',
+                                     'multiace_tag_captures.json'),
     }
 
 
@@ -1646,6 +1653,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         # reads occupied, evicted (and re-persisted) when it turns empty.
         # Known hole, same as the binding: a spool swapped while the
         # printer was off keeps the old identity until the next read.
+        self._tag_formats_load()
         self._restore_tag_reads()
         # Same for the ACE Pro tunnel reads (own store, own key).
         self._restore_gen1_tag_reads()
@@ -2560,7 +2568,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             'ACE_SET_QUAD_REPLENISH',
             self.cmd_ACE_SET_QUAD_REPLENISH,
             desc=self.cmd_ACE_SET_QUAD_REPLENISH_help)
-        for _n in ('ADD', 'SET', 'PA', 'ASSIGN', 'DELETE', 'LIST', 'IMPORT'):
+        for _n in ('ADD', 'SET', 'TAG', 'PA', 'ASSIGN', 'DELETE', 'LIST',
+                   'IMPORT'):
             self.gcode.register_command(
                 'ACE_SPOOL_%s' % _n,
                 getattr(self, 'cmd_ACE_SPOOL_%s' % _n),
@@ -2568,6 +2577,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         self.gcode.register_command(
             'ACE_TAG_READ', self.cmd_ACE_TAG_READ,
             desc=self.cmd_ACE_TAG_READ_help)
+        self.gcode.register_command(
+            'ACE_TAG_FORMATS_RELOAD', self.cmd_ACE_TAG_FORMATS_RELOAD,
+            desc=self.cmd_ACE_TAG_FORMATS_RELOAD_help)
         self.gcode.register_command(
             'ACE_TAG_WRITE', self.cmd_ACE_TAG_WRITE,
             desc=self.cmd_ACE_TAG_WRITE_help)
@@ -2764,8 +2776,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         """Load the saved place table (VARS_UNIT_PLACES); None when there is
         none yet (the first scan then writes one from the current order,
         so an existing installation keeps its indices)."""
-        raw = self.save_variables.allVariables.get(self.VARS_UNIT_PLACES,
-                                                   None)
+        raw = self._saved_text(self.VARS_UNIT_PLACES)
         if not isinstance(raw, (list, tuple)) or len(raw) != MAX_ACE_UNITS:
             self._unit_places = None
             return
@@ -3352,7 +3363,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                        for i, p in enumerate(self._ace_devices)}
         sv = self.save_variables.allVariables
         old = sv.get(self.VARS_UNIT_KEYS, None)
-        parked = sv.get(self.VARS_UNIT_PARKED, None)
+        parked = self._saved_text(self.VARS_UNIT_PARKED)
         parked = {str(k): dict(v) for k, v in parked.items()
                   if isinstance(v, dict)} if isinstance(parked, dict) else {}
         parked_before = json.dumps(parked, sort_keys=True)
@@ -3536,7 +3547,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         """Host tag reads live in save_variables as '<ace>_<slot>' and were
         restored into the caches at init; re-key the saved dict, park the
         absent unit's reads, then rebuild the caches from it."""
-        sv = self.save_variables.allVariables.get(self.VARS_TAG_READS, None)
+        sv = self._saved_text(self.VARS_TAG_READS)
         if isinstance(sv, str):
             try:
                 sv = json.loads(sv)
@@ -3567,7 +3578,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             self._unit_tag_reads_rebuild(out)
 
     def _unit_tag_reads_unpark(self, idx, reads):
-        sv = self.save_variables.allVariables.get(self.VARS_TAG_READS, None)
+        sv = self._saved_text(self.VARS_TAG_READS)
         if isinstance(sv, str):
             try:
                 sv = json.loads(sv)
@@ -6497,6 +6508,13 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         ps = self.printer.lookup_object('print_stats', None)
         return ps is not None and getattr(ps, 'state', '') == 'printing'
 
+    def _in_print_job(self):
+        """True from the start of a print to its end, pauses included."""
+        ps = self.printer.lookup_object('print_stats', None)
+        return (self._is_actively_printing()
+                or (getattr(ps, 'state', '') or '').lower()
+                in ('printing', 'paused'))
+
     def _note_motion_end(self, idx, info):
         """Console line when a unit's own motion report (CFS Nano, ace2k)
         shows a move that just ended: kind, slot, why and distance. Shown
@@ -8039,9 +8057,16 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             pass
 
     def save_variable(self, variable, value, write=False):
-        self.save_variables.allVariables[variable] = value
+        # Text of a tag or of the user can hold a '%', see sv_text.
+        self.save_variables.allVariables[variable] = sv_text(value)
         if write:
             self.write_variables()
+
+    def _saved_text(self, variable):
+        """A variable that holds free text, as it was given to
+        save_variable; None when there is none."""
+        return sv_text(self.save_variables.allVariables.get(variable, None),
+                       back=True)
 
     def rgb2hex(self, r, g, b):
         return "%02X%02X%02X" % (r, g, b)
@@ -10755,6 +10780,234 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             if not pending:
                 self._rescan_flush_binds(idx)
 
+    # -- tag formats, extra tag fields, raw captures -------------------------
+
+    TAG_CAPTURES_MAX = 16
+    TAG_FORMATS_WAIT_S = 5.0
+
+    def _tag_formats_load(self):
+        """Reads the shipped and the user's tag formats and makes them the
+        ones every reader uses. No printer objects: runs in a thread, too."""
+        try:
+            reg = tag_formats.load([
+                (tag_formats.supplied_dir(), 'builtin'),
+                (self.paths['tag_formats'], 'user')])
+            state = reg.status()
+        except Exception:
+            logging.exception('[multiACE] [tag] loading the tag formats')
+            return False
+        tag_formats.use(reg)
+        old = getattr(self, '_tag_formats_state', None) or {}
+        self._tag_formats_state = {
+            'count': int(state['count']), 'user': int(state['user']),
+            'errors': len(reg.errors), 'seq': int(old.get('seq', 0)) + 1}
+        logging.info('[multiACE] [tag] %d tag formats, %d of them own, %d '
+                     'with errors%s', state['count'], state['user'],
+                     len(reg.errors),
+                     ': ' + '; '.join(reg.errors[:5]) if reg.errors else '')
+        return True
+
+    cmd_ACE_TAG_FORMATS_RELOAD_help = (
+        '[multiACE] Read the tag format files again (shipped ones and '
+        '<config>/extended/multiace/tag_formats)')
+
+    def cmd_ACE_TAG_FORMATS_RELOAD(self, gcmd):
+        # In a thread: the files are the user's and the disk may be slow.
+        # The kept tag data is left alone in a print or a pause: it takes
+        # computing time, and no slot may change its material then.
+        box = {}
+        again = not self._in_print_job()
+
+        def _work():
+            box['ok'] = self._tag_formats_load()
+            if box['ok'] and again:
+                box['again'] = self._tag_captures_decode()
+
+        worker = threading.Thread(target=_work, daemon=True,
+                                  name='multiace-tag-formats')
+        worker.start()
+        end = self.reactor.monotonic() + self.TAG_FORMATS_WAIT_S
+        while worker.is_alive() and self.reactor.monotonic() < end:
+            self.reactor.pause(self.reactor.monotonic() + 0.02)
+        if worker.is_alive():
+            gcmd.respond_info('[multiACE] The tag formats are still being '
+                              'read')
+            return
+        if not box.get('ok'):
+            raise self._ace_error(gcmd, 'The tag formats could not be read, '
+                                  'see klippy.log', code=200)
+        self._tag_captures_take(box.get('again') or [])
+        st = self._tag_formats_state
+        gcmd.respond_info('[multiACE] %d tag formats, %d of them own, %d '
+                          'with errors' % (st['count'], st['user'],
+                                           st['errors']))
+
+    def _tag_captures_decode(self):
+        """The kept raw data once more with the formats just loaded:
+        [(idx, slot, capture, decoded)] for tags no reader in the code knows.
+        So a format somebody just made works for the tag that is in the
+        slot, without reading it again. Runs in the reload thread."""
+        out = []
+        try:
+            with open(self.paths['tag_captures']) as f:
+                rows = json.loads(f.read(512 * 1024))
+            for key, cap in list(rows.items())[:2 * self.TAG_CAPTURES_MAX]:
+                fmt = cap.get('format')
+                if fmt in tag_formats.RESERVED_IDS and fmt not in (
+                        'unknown', 'none', 'ntag', 'mifare'):
+                    continue
+                dec = tag_formats.decode_capture(cap, tag_formats.current())
+                if dec:
+                    idx, slot = (int(x) for x in key.split(':'))
+                    out.append((idx, slot, cap, dec))
+        except (OSError, ValueError, AttributeError, RecursionError):
+            pass
+        except Exception:
+            logging.exception('[multiACE] [tag] decoding the kept tag data')
+        return out
+
+    def _tag_captures_take(self, found):
+        """Give the result to the slots that still hold these cards. Not
+        during a print or a pause: a slot must not change its material then.
+
+        No card was read here, so nothing new is known about WHICH spool
+        this is: a slot that has a spool keeps it, whoever put it there, and
+        that spool learns no code. Only a slot without one is bound."""
+        if not found or self._in_print_job():
+            return
+        from .ace_protocol_ace2k import _format_record
+        for idx, slot, cap, dec in found:
+            try:
+                uid = str(cap.get('uid') or '')
+                gates = self._gate_status_per_ace.get(idx) or []
+                if not uid or (slot < len(gates)
+                               and gates[slot] == GATE_EMPTY):
+                    continue
+                if slot in (self._rescan_bind_pending.get(idx) or ()):
+                    continue            # a real read is on its way
+                bound = self._spools.get(self._spool_binding.get(
+                    self._spool_key(idx, slot)))
+                g1 = (self._gen1_tunnel_reads.get(idx) or {}).get(slot) or {}
+                if g1.get('uid') == uid:
+                    if g1.get('info') != dec:
+                        self._gen1_tunnel_store(idx, slot, {
+                            'uid': uid, 'format': dec['format'],
+                            'tag_info': dec,
+                            'data': bytes.fromhex(g1.get('page0') or ''),
+                            'userdata': bytes.fromhex(cap['hex']),
+                            'userdata_complete': g1.get('userdata_complete'),
+                        }, why='format', bind=bool(g1.get('bound')),
+                            prebound=bound)
+                elif (getattr(self, '_rc_last_uid', None)
+                        or {}).get((idx, slot)) == uid \
+                        and self._slot_tag_info(idx, slot, uid) != dec:
+                    self._host_tag_take(idx, slot, dict(
+                        _format_record(dec), uid=uid,
+                        raw=(cap.get('kind') or 'ntag',
+                             int(cap.get('first_page', 4)), cap['hex'])),
+                        prebound=bound)
+            except Exception:
+                logging.exception('[multiACE] [tag] MMU %s slot %s: kept tag '
+                                  'data', idx, slot)
+
+    def _tag_info_note(self, idx, slot, uid, info, tray=''):
+        """Keep what the last read of this slot said beyond the identity.
+        Bound to the card UID: it disappears with the card."""
+        try:
+            reg = getattr(self, '_rc_last_info', None)
+            if reg is None:
+                reg = self._rc_last_info = {}
+            key = (int(idx), int(slot))
+            if not isinstance(info, dict):
+                info = None
+            tray = str(tray or '').strip().upper()
+            if not uid or not (info or tray):
+                reg.pop(key, None)
+                return
+            if info is not None:
+                info = {str(k): v for k, v in info.items()}
+                if tray:
+                    info['tray_uid'] = tray
+            reg[key] = {'uid': str(uid), 'info': info, 'tray': tray}
+        except Exception:
+            logging.exception('[multiACE] [tag] info')
+
+    def _tag_note_saved(self, idx, slot, uid):
+        """The part of a persisted tag read that _tag_info_note holds."""
+        ent = self._slot_tag_note(idx, slot, uid) if uid else {}
+        return {k: ent[k] for k in ('info', 'tray') if ent.get(k)}
+
+    def _slot_tag_info(self, idx, slot, uid):
+        """tag_info of a slot for get_status: the extra fields of the card
+        with this UID, or None. Never raises."""
+        try:
+            if not uid:
+                return None
+            info = self._slot_tag_note(idx, slot, uid).get('info')
+            return dict(info) if info else None
+        except Exception:
+            return None
+
+    def _tag_capture_note(self, idx, slot, uid, kind, first, data, fmt):
+        """Raw data of a complete read for the page that makes a new tag
+        format. The newest TAG_CAPTURES_MAX slots are kept; written by a
+        thread, never by the reactor."""
+        try:
+            data = bytes(data)[:tag_formats.MAX_DATA]
+            if not uid or not data:
+                return
+            ent = {'uid': str(uid), 'kind': kind, 'first_page': int(first),
+                   'hex': data.hex().upper(), 'format': str(fmt or 'unknown'),
+                   'ts': int(time.time())}
+            key = '%d:%d' % (int(idx), int(slot))
+            lock = self.__dict__.setdefault('_tag_capture_lock',
+                                            threading.Lock())
+            pending = self.__dict__.setdefault('_tag_capture_pending', {})
+            with lock:
+                pending[key] = ent
+                if getattr(self, '_tag_capture_thread', False):
+                    return
+                self._tag_capture_thread = True
+            threading.Thread(target=self._tag_capture_write, daemon=True,
+                             name='multiace-tag-capture').start()
+        except Exception:
+            logging.exception('[multiACE] [tag] capture')
+
+    def _tag_capture_write(self):
+        path = self.paths['tag_captures']
+        lock, pending = self._tag_capture_lock, self._tag_capture_pending
+        while True:
+            with lock:
+                new = dict(pending)
+                pending.clear()
+                if not new:
+                    self._tag_capture_thread = False
+                    return
+            try:
+                try:
+                    with open(path) as f:
+                        rows = json.loads(f.read(512 * 1024))
+                    rows = {k: v for k, v in rows.items()
+                            if isinstance(v, dict)}
+                except (OSError, ValueError, AttributeError, RecursionError):
+                    rows = {}
+                rows.update(new)
+
+                def age(key):
+                    ts = rows[key].get('ts')
+                    return (ts if isinstance(ts, (int, float)) else 0,
+                            key in new)
+                keep = sorted(rows, key=age)[-self.TAG_CAPTURES_MAX:]
+                tmp = path + '.tmp'
+                with open(tmp, 'w') as f:
+                    json.dump({k: rows[k] for k in sorted(keep)}, f)
+                os.replace(tmp, path)
+                self._tag_capture_seq = getattr(
+                    self, '_tag_capture_seq', 0) + 1
+            except Exception as e:
+                logging.info('[multiACE] [tag] capture not saved (ignored): '
+                             '%s' % e)
+
     VARS_TAG_READS = 'ace__tag_reads'
 
     def _drop_device_tag_reads(self, idx):
@@ -10778,7 +11031,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
 
     VARS_GEN1_TAG_READS = 'ace__gen1_tag_reads'
     _GEN1_PERSIST_KEYS = ('uid', 'format', 'material', 'color', 'brand',
-                          'page0', 'why', 'bound', 'userdata_complete')
+                          'page0', 'why', 'bound', 'userdata_complete',
+                          'info')
 
     def _persist_gen1_tag_reads(self):
         """Write the ACE Pro tunnel reads to save_variables, so a restart
@@ -10802,8 +11056,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         try:
             if self.save_variables is None:
                 return
-            sv = self.save_variables.allVariables.get(
-                self.VARS_GEN1_TAG_READS, None)
+            sv = self._saved_text(self.VARS_GEN1_TAG_READS)
             if isinstance(sv, str):
                 sv = json.loads(sv)
             if not isinstance(sv, dict):
@@ -10843,6 +11096,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                                                 'sku', 'subtype', 'uid',
                                                 'fmt', 'weight_g')
                            if k in info}
+                    ent.update(self._tag_note_saved(idx, slot,
+                                                    ent.get('uid')))
                     out['%d_%d' % (int(idx), int(slot))] = ent
             # UID-only reads (no identity, registry only) survive too.
             fmts = getattr(self, '_rc_last_fmt', None) or {}
@@ -10852,6 +11107,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 if u and key not in out:
                     out[key] = {'uid': u,
                                 'fmt': fmts.get((int(idx), int(slot)), '')}
+                    out[key].update(self._tag_note_saved(idx, slot, u))
             if self.save_variables is not None:
                 self.save_variable(self.VARS_TAG_READS, out, write=True)
         except Exception as e:
@@ -10862,8 +11118,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         try:
             if self.save_variables is None:
                 return
-            sv = self.save_variables.allVariables.get(self.VARS_TAG_READS,
-                                                      None)
+            sv = self._saved_text(self.VARS_TAG_READS)
             if isinstance(sv, str):
                 sv = json.loads(sv)
             if not isinstance(sv, dict):
@@ -10876,6 +11131,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     continue
                 if not isinstance(ent, dict):
                     continue
+                if ent.get('uid') and (ent.get('info') or ent.get('tray')):
+                    self._tag_info_note(idx, slot, ent['uid'],
+                                        ent.get('info'), ent.get('tray', ''))
                 if not ent.get('type'):
                     # UID-only entry: registry, no identity.
                     if ent.get('uid'):
@@ -16923,7 +17181,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         except Exception:
             pass
 
-    def _gen1_tunnel_store(self, idx, slot, res, why='auto', bind=True):
+    def _gen1_tunnel_store(self, idx, slot, res, why='auto', bind=True,
+                           prebound=None):
         """Record one tunnel read and offer its card UID to the SHARED
         tag-bind path (unbind=False - the tunnel never releases a vendor
         binding). Own store; the heartbeat's _info_per_ace is untouched.
@@ -16932,9 +17191,20 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         passes False when the partner slot (slot ^ 1) is occupied or
         unknown, so a read that could belong to the neighbour bay is
         STORED and surfaced in get_status but never binds. The manual
-        ACE_TAG_READ path leaves it True (the operator chose the slot)."""
+        ACE_TAG_READ path leaves it True (the operator chose the slot).
+        `prebound` = the spool that is and stays bound to the slot."""
         try:
+            info = res.get('tag_info') or {}
             op = res.get('openspool') or {}
+            if not op and res.get('format') == info.get('format') \
+                    and info.get('material') \
+                    and info.get('format') != 'anycubic':
+                # A tag format file read it.
+                op = {'material': ' '.join(
+                          x for x in (info['material'],
+                                      info.get('subtype')) if x),
+                      'color': info.get('color', ''),
+                      'vendor': info.get('brand', '')}
             ent = {
                 'uid': res.get('uid', ''),
                 'format': res.get('format', 'unknown'),
@@ -16953,6 +17223,12 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                 'userdata_complete': bool(res.get('userdata_complete')),
             }
             uid = ent['uid']
+            if info:
+                ent['info'] = info
+            if uid and res.get('userdata'):
+                self._tag_capture_note(
+                    idx, slot, uid, 'ntag', 4, res['userdata'],
+                    info.get('format') or ent['format'])
             ent['bound'] = bool(uid and bind)
             self._gen1_tunnel_reads.setdefault(idx, {})[slot] = ent
             if ent['uid']:
@@ -16962,12 +17238,13 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     '[multiACE] [spool] gen1 tunnel read MMU %d slot %d: '
                     'card UID %s (%s)%s', self._raw(idx), self._raw(slot),
                     uid, ent['format'],
-                    ' - OpenSpool %s %s %s' % (
+                    ' - %s %s %s' % (
                         ent['material'] or '?', ent['color'] or '?',
                         ent['brand'] or '?') if op else '')
-                if bind:
-                    self._spool_bind_by_tag(idx, slot, uid, unbind=False)
-                else:
+                if bind and prebound is None:
+                    self._spool_bind_tag_codes(idx, slot, uid, '',
+                                               unbind=False)
+                elif not bind:
                     logging.info(
                         '[multiACE] gen1 tunnel read MMU %d slot %d: card '
                         'UID %s (%s) STORED but NOT bound - the partner '
@@ -17950,7 +18227,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
     cmd_ACE_SPOOL_ADD_help = (
         '[multiACE] Add a spool to the local table: ACE_SPOOL_ADD '
         'MATERIAL=PLA [COLOR=RRGGBB] [VENDOR=..] [SUBTYPE=..] [WEIGHT=1000] '
-        '[DENSITY=..] '
+        '[DENSITY=..] [DIAMETER=..] [MINTEMP=..] [MAXTEMP=..] [BEDMIN=..] '
+        '[BEDMAX=..] '
         '[LABEL=..] [SKU=..] [SPOOLMAN_ID=..] [ACE=n SLOT=n]. WEIGHT is the filament weight '
         'in grams (net, without the core); with ACE+SLOT the new spool is '
         'bound to that slot right away.')
@@ -17983,6 +18261,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
     cmd_ACE_SPOOL_SET_help = (
         '[multiACE] Edit a spool: ACE_SPOOL_SET ID=n [WEIGHT=..] '
         '[MATERIAL=..] [COLOR=..] [VENDOR=..] [SUBTYPE=..] [DENSITY=..] [LABEL=..] '
+        '[DIAMETER=..] [MINTEMP=..] [MAXTEMP=..] [BEDMIN=..] [BEDMAX=..] '
         '[SKU=..] [RESET_USED=1]. WEIGHT corrects the remaining grams (the '
         'value is an estimate, so correcting it against a scale is normal).')
 
@@ -18087,8 +18366,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         self._tag_op_result = None
         _seq = self._tag_op_seq
         _out = {'ok': None, 'msg': ''}
-        _OK = ('OpenSpool tag:', 'anycubic tag:', 'card UID ',
-               'not in the table')
+        # ' tag: ' = every "rc522: <format> tag: ..." line, whatever the
+        # format; the UID alone counts as read too.
+        _OK = (' tag: ', 'card UID ', 'not in the table', 'bound to spool')
         _FAIL = ('could not be read', 'no tag answered',
                  'cannot tell it from the neighbour', 'only the neighbour',
                  'read failed', 'could not be told apart',
@@ -18253,7 +18533,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
             self.log_warn(msg)
         self._host_tag_verdict[key] = (seq, False, msg)
 
-    def _host_tag_take(self, idx, slot, rec):
+    def _host_tag_take(self, idx, slot, rec, prebound=None):
+        """Take one record of a host read. `prebound`: the spool that is
+        and stays bound to the slot, see _v2_store_filament_read."""
         uid = str(rec.get('uid') or '').strip().upper()
         fmt = str(rec.get('fmt') or '')
         key = (idx, slot)
@@ -18266,6 +18548,17 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
         if uid:
             reg[key] = uid
             regf[key] = fmt
+            info = rec.get('info')
+            if info and 'format' not in info and tag_formats:
+                info = dict(tag_formats.tidy(info) or {}, format=fmt)
+                info['format_name'] = {'bambu': 'Bambu Lab',
+                                       'snapmaker': 'Snapmaker'}.get(fmt, fmt)
+            self._tag_info_note(idx, slot, uid, info,
+                                rec.get('tray_uid', ''))
+            if rec.get('raw'):
+                kind, first, data = rec['raw']
+                self._tag_capture_note(idx, slot, uid, kind, first,
+                                       bytes.fromhex(data), fmt or 'unknown')
         if rec.get('type'):
             color = list(rec.get('color') or [0, 0, 0])
             res = {'type': rec['type'], 'color': color,
@@ -18274,9 +18567,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                    # An Anycubic tag carries its own code; every other
                    # format binds by the card UID (as the ACE2-Open read).
                    'sku': (rec.get('sku') or '') if fmt == 'anycubic'
-                   else uid}
+                   else self._slot_link_code(idx, slot, uid) or uid}
             self._v2_store_filament_read(idx, slot, res, host=True, uid=uid,
-                                         fmt=fmt)
+                                         prebound=prebound, fmt=fmt)
             msg = self._t('msg.host_tag_read', ace=self._disp(idx),
                           slot=self._disp(slot), fmt=fmt or '?',
                           material=rec['type'],
@@ -18285,8 +18578,8 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                           brand=res['brand'] or '-', uid=uid or '?')
         else:
             self._v2_filament_info_per_ace.get(idx, {}).pop(slot, None)
-            if uid:
-                self._spool_bind_by_tag(idx, slot, uid)
+            if uid and prebound is None:
+                self._spool_bind_tag_codes(idx, slot, uid, '')
             self._persist_tag_reads()
             msg = self._t('msg.host_tag_uid_only', ace=self._disp(idx),
                           slot=self._disp(slot), fmt=fmt or '?',
@@ -19265,7 +19558,7 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
 
     def _restore_head_source(self):
 
-        saved = self.save_variables.allVariables.get(self.VARS_ACE_HEAD_SOURCE, None)
+        saved = self._saved_text(self.VARS_ACE_HEAD_SOURCE)
         if saved and isinstance(saved, dict):
             for head in range(4):
                 key = str(head)
@@ -24936,10 +25229,15 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     s.get('index', n))
                 if not isinstance(_tt, dict):
                     _tt = {}
+                _uid = s.get('uid', '') or _tt.get('uid', '')
+                _tinfo = self._slot_tag_info(i, s.get('index', n), _uid)
                 slots_out.append({
                     'index':    s.get('index', n),
                     'status':   s.get('status', ''),
-                    'sku':      s.get('sku', ''),
+                    # A tag that only names a Spoolman spool shows that
+                    # spool's code: the web adopts the spool from it.
+                    'sku':      (s.get('sku', '')
+                                 or self._tag_spool_code(_tinfo)),
                     'material': s.get('type', ''),
                     'subtype':  s.get('subtype', ''),
                     'rfid':     s.get('rfid', 0),
@@ -24950,7 +25248,9 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                     # never reached the web. On a Gen 1 the tunnel read is
                     # such a host read - the device's own value wins when
                     # it has one.
-                    'uid':      s.get('uid', '') or _tt.get('uid', ''),
+                    'uid':      _uid,
+                    # What the tag says beyond the fields above, or None.
+                    'tag_info': _tinfo,
                     # anycubic / openspool / mifare / unknown. A
                     # DEVICE read (rfid==2 from the firmware - every V1
                     # slot, and V2 slots the firmware read itself) is by
@@ -25107,6 +25407,11 @@ class MultiAce(DisplayMixin, SpoolMixin, SwapMixin, SettingsMixin,
                                       or {})},
             'tag_write_format': getattr(self, 'tag_write_format',
                                         'openspool'),
+            'tag_formats': dict(getattr(self, '_tag_formats_state', None)
+                                or {'count': 0, 'user': 0, 'errors': 0,
+                                    'seq': 0}),
+            # Rises when the capture file has new raw data.
+            'tag_capture_seq': int(getattr(self, '_tag_capture_seq', 0)),
             'tag_write_uid_sku': bool(getattr(self, 'tag_write_uid_sku',
                                               True)),
             # The machine's real PA keys ('{dia}_{volume_type}' per head,

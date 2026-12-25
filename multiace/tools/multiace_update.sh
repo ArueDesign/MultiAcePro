@@ -343,8 +343,8 @@ cmd_assets() {
 # Everything install_multiace.sh replaces that this user may put back.
 backup_files() {
     cfg="$(cd -P "${CONFIG_DIR}" 2>/dev/null && pwd)" || cfg=""
-    for f in ${cfg:+"$cfg/printer.cfg" "$cfg/extended"} \
-             "$EXTRAS_DIR"/ace*.py "$EXTRAS_DIR"/filament_feed*.py \
+    for f in ${cfg:+"$cfg/printer.cfg" "$cfg/extended" "$cfg/persistent/multiace_spools.json"} \
+             "$EXTRAS_DIR"/ace_tag_formats_data "$EXTRAS_DIR"/ace*.py "$EXTRAS_DIR"/filament_feed*.py \
              "$EXTRAS_DIR"/filament_switch_sensor*.py "$KINEMATICS_DIR"/extruder*.py \
              "$(dirname "$EXTRAS_DIR")/mcu.py" /home/lava/multiace_web \
              /home/lava/multiace_update.sh "$INSTALL_BASE/tools/multiace_update.sh" \

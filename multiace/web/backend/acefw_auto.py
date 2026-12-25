@@ -41,9 +41,9 @@ MAX_UNITS = 4
 
 OWN_FILE_HINT = (
     "Nothing was flashed. You can use your own stock file instead: open "
-    "Config, Devices, ACE firmware, choose Anycubic's ACE2_V1.1.31_20260306 "
+    "Devices, Update firmware, choose Anycubic's ACE2_V1.1.31_20260306 "
     "(.swu or .bin) and start the update again.")
-CARD_HINT = "Use the ACE firmware card under Config, Devices for this unit."
+CARD_HINT = "Open Devices and press Update firmware on the card of this unit."
 
 # The places where the 1.1.61O baseline differs from stock 1.1.31 and that
 # are not a hook of the ACE2-Open 1.1.60O patch file: (file offset, bytes in
@@ -689,8 +689,8 @@ class AutoUpdate:
                         "unit off and on, then restart the firmware.")
             elif wrote:
                 why += (" Leave the unit powered and do not restart the "
-                        "printer. Flash it again with the ACE firmware card "
-                        "under Config, Devices.")
+                        "printer. Flash it again: open Devices and press "
+                        "Update firmware on the card of this unit.")
             elif "othing was" not in why:
                 why += " Nothing was written to this unit."
             raise AutoError(why)
@@ -705,12 +705,12 @@ class AutoUpdate:
         if not r.get("skipped"):
             if not r.get("verified"):
                 raise AutoError("The file was written, but the unit did not "
-                                "report %s. Leave it powered and look at the "
-                                "ACE firmware card." % target)
+                                "report %s. Leave it powered and look at its "
+                                "card under Devices." % target)
             if r.get("app_alive") is not True:
                 raise AutoError("The unit reports %s but answers no command. "
-                                "Leave it powered and flash it again with the "
-                                "ACE firmware card." % target)
+                                "Leave it powered and flash it again: open "
+                                "Devices, Update firmware." % target)
         await self._back_online(unit, target)
         res.update(ok=True, to=target, msg="Updated to %s." % target)
 

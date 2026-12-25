@@ -1,0 +1,27 @@
+{
+  "schema": "tagformat/1",
+  "id": "tigertag",
+  "name": "TigerTag",
+  "spec": "https://github.com/TigerTag-Project/TigerTag-RFID-Guide",
+  "match": {"raw": [{"at": 0, "any": ["5BF59264", "BC0FCB97"]}, {"at": 12, "any": ["8E"]}]},
+  "base": "user",
+  "endian": "big",
+  "fields": {
+    "material": {"at": 8, "type": "u16", "lookup": "tigertag_material"},
+    "subtype": {"at": 10, "type": "u8", "lookup": "tigertag_aspect", "empty": [0, 255]},
+    "brand": {"at": 14, "type": "u16", "lookup": "tigertag_brand"},
+    "color": {"at": 16, "type": "rgba"},
+    "diameter_mm": {"at": 13, "type": "u8", "map": {"56": 1.75, "221": 2.85}},
+    "weight_g": {
+      "at": 20,
+      "type": "u24",
+      "scale_by": {"at": 23, "type": "u8", "map": {"21": 1, "35": 1000, "10": 0.001}}
+    },
+    "min_temp": {"at": 24, "type": "u16"},
+    "max_temp": {"at": 26, "type": "u16"},
+    "dry_temp": {"at": 28, "type": "u8"},
+    "dry_hours": {"at": 29, "type": "u8"},
+    "bed_min_temp": {"at": 30, "type": "u8"},
+    "bed_max_temp": {"at": 31, "type": "u8"}
+  }
+}

@@ -1,4 +1,4 @@
-"""Patch 0008: a lane whose filament is in a toolhead is never moved."""
+"""A lane whose filament is in a toolhead is never moved."""
 import logging
 import types
 import unittest

@@ -45,6 +45,37 @@ def _load_i18n_catalog(i18n_dir, lang):
     return out
 
 
+# save_variables writes through configparser, where a '%' in a value raises
+# a ValueError that is no command error: Klipper shuts down, and as the value
+# stays in the table every later SAVE_VARIABLE does it again. Free text (tags,
+# names typed by the user) is therefore stored with this sign instead. The
+# stock SAVE_VARIABLE and the one of another multiACE edition read the same
+# file after an uninstall or a switch, so our own command never lets a '%' in
+# either: a macro that tries gets a command error.
+SV_PERCENT = '\uff05'
+
+
+def sv_text(value, back=False):
+    """`value` with every '%' in its texts replaced for save_variables, or
+    turned back. A value without one is returned as it is, not copied."""
+    old, new = (SV_PERCENT, '%') if back else ('%', SV_PERCENT)
+    if isinstance(value, str):
+        return value.replace(old, new)
+    if isinstance(value, dict):
+        out = {sv_text(k, back): sv_text(v, back) for k, v in value.items()}
+        same = (len(out) == len(value)
+                and all(a is b for a, b in zip(out, value))
+                and all(a is b for a, b in zip(out.values(),
+                                               value.values())))
+        return value if same else out
+    if isinstance(value, (list, tuple)):
+        out = [sv_text(v, back) for v in value]
+        if all(a is b for a, b in zip(out, value)):
+            return value
+        return tuple(out) if isinstance(value, tuple) else out
+    return value
+
+
 def _ace_cfg_edit_option(text, option, value_str, section='ace'):
     """Pure line surgery for the settings write-through: set
     `option: value_str` inside the given [section] of
@@ -825,12 +856,17 @@ class SettingsMixin:
             value = ast.literal_eval(value)
         except ValueError:
             raise gcmd.error("Unable to parse '%s' as a literal" % (value,))
+        if '%' in repr(value):
+            raise gcmd.error(self._t('msg.save_variable_percent',
+                                     name=varname))
         newvars = dict(sv.allVariables)
         newvars[varname] = value
         varfile = configparser.ConfigParser()
         varfile.add_section('Variables')
         for name, val in sorted(newvars.items()):
-            varfile.set('Variables', name, repr(val))
+            # One that is in the file already, written there by hand: '%%'
+            # is how configparser writes a '%'.
+            varfile.set('Variables', name, repr(val).replace('%', '%%'))
         buf = io.StringIO()
         varfile.write(buf)
         data = buf.getvalue()

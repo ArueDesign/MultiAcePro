@@ -53,6 +53,10 @@ Set `macro_layout_enabled: false` in `[ace]` to disable automatic grouping. The 
 
 A platform that activates provider Klipper modules by mounting individual files must also activate `klipper/extras/ace_macro_layout.py` at `/home/lava/klipper/klippy/extras/ace_macro_layout.py`. The host still owns any optional settings action that invokes the provider command.
 
+## Tag formats
+
+`klipper/extras/ace_tag_formats.py` decodes spool tags; the page loads the same file. It takes the supplied formats from `ace_tag_formats_data` next to itself, else from `$MULTIACE_APP_DIR/tag_formats`, which is where this package has them. A platform that mounts individual Klipper modules must also mount this one; without it multiACE starts, but tags are read only as far as the ACE firmware decodes them. The user's own formats are in `extended/multiace/tag_formats` of the configuration folder and belong to the user: keep them on updates.
+
 ## Archive
 
 The allowlisted archive is named `multiace-managed-<version>.tar.gz` and is

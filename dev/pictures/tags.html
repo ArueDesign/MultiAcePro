@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>#pic{height:520px}.card{padding:16px}.sw{display:flex;align-items:center;gap:10px;margin-top:8px}.sw i{width:30px;height:30px;border-radius:8px;background:#38a35a}.sw div{font-size:14px;line-height:1.3}ul{list-style:none;padding:0;margin-top:8px;display:grid;gap:6px}li{font-size:14px;background:#fffaf0;border:1px solid #ecd49b;border-radius:8px;padding:6px 10px}</style>
+<div id="pic">
+<h1 style="position:absolute;left:28px;top:24px">From the tag to the spool</h1>
+<p class="mute" style="position:absolute;left:28px;top:52px">Insert a spool. The unit turns it past the antenna, and the slot fills itself in.</p>
+<div class="card" style="left:28px;top:100px;width:196px;height:246px"></div>
+<div style="position:absolute;left:44px;top:262px;width:166px"><b style="font-weight:650;font-size:16px">Tag on the spool</b><p style="font-size:14px;color:#3c3e3f;font-weight:450">Bambu Lab, Anycubic, OpenSpool, TigerTag and more</p></div>
+<div class="card" style="left:260px;top:100px;width:174px;height:246px"><div style="height:140px"></div><b>ACE 2 Pro</b><p>The antenna reads the raw data</p></div>
+<div class="card pro" style="left:470px;top:100px;width:186px;height:246px"><b>MultiAce Pro</b><p>Finds the format and decodes it</p><ul><li>Bambu Lab reader</li><li>Included formats</li><li>Your own formats</li></ul></div>
+<div class="card" style="left:692px;top:100px;width:160px;height:246px"><b>Slot</b><div class="sw"><i></i><div><strong>PLA Matte</strong><br><span class="mute">Bambu Lab</span></div></div><p style="margin-top:14px">Shown in the page and used by the print check</p></div>
+<div class="card pro" style="left:260px;top:392px;width:396px;height:96px"><b>Unknown tag</b><p>Assign it to a spool once, or add a format file for this kind of tag. Next time it is recognised.</p></div>
+<div class="card" style="left:692px;top:392px;width:160px;height:96px"><b>Spool list</b><p>Built in, or Spoolman</p></div>
+<div style="position:absolute;left:28px;top:414px;width:200px;display:flex;gap:10px;align-items:center"><i style="flex:none;width:26px;height:20px;border-radius:6px;border:2px solid #e39a12;background:#fbf3e0"></i><span class="mute" style="font-size:14px">Added or extended by MultiAce Pro</span></div>
+<svg viewBox="0 0 880 520" fill="none" stroke="#1d1e1f" stroke-width="2"><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill="#1d1e1f" stroke="none"/></marker></defs>
+<path d="M226 222H255" marker-end="url(#a)"/><path d="M436 222H465" marker-end="url(#a)"/><path d="M658 222H687" marker-end="url(#a)"/><path d="M563 348V387" marker-end="url(#a)"/><path d="M658 440H687" marker-end="url(#a)"/><path d="M772 348V387" marker-end="url(#a)"/></svg>
+</div><script src="parts.js"></script><script>
+// a spool from the side with a tag on its flange
+let turns = ""; for (let r = 33; r < 52; r += 2.4) turns += `<circle cx="126" cy="182" r="${r}" stroke="#2b7f46" stroke-width=".9"/>`;
+pic.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 880 520" fill="none"><circle cx="126" cy="182" r="66" fill="#3a3c3f"/><circle cx="126" cy="182" r="53" fill="#38a35a"/>${turns}
+<circle cx="126" cy="182" r="31" fill="#4a4d50"/><circle cx="126" cy="182" r="14" fill="#ecece8"/>
+<circle cx="168" cy="142" r="19" fill="#fafaf7" stroke="#1d1e1f" stroke-width="1.6"/><g stroke="#1d1e1f" stroke-width="2" stroke-linecap="round"><path d="M161 136a9 9 0 0 1 0 12M167 132a15 15 0 0 1 0 20M173 129a21 21 0 0 1 0 26"/></g></svg>`);
+unit(270, 122, 154, ["#38a35a", "#7a4b2a", "#e8b923", "#4a4c50"]);
+</script>

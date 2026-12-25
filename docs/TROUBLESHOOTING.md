@@ -37,8 +37,8 @@ The installer says why it stops. Unless it says otherwise, nothing was changed.
 |---|---|
 | "This must run as root on the printer." | You ran the line on your computer. Connect first with `ssh root@192.168.1.50`. |
 | "This is not a Snapmaker U1" or "This does not look like a Snapmaker U1." | MultiAce Pro works only on the U1. |
-| "Firmware ... is newer than this release supports" | Your printer has firmware 2.2 or later. See [U1 firmware](U1-FIRMWARE.md). |
-| "Firmware ... is too old." | Update the printer to 1.4 or later, but below 2.2. |
+| "Firmware ... is newer than this release supports" | Your printer has firmware 2.3 or later. See [U1 firmware](U1-FIRMWARE.md). |
+| "Firmware ... is too old." | Update the printer to 1.4 or later, but below 2.3. |
 | "The release ... could not be read from GitHub." | The printer has no internet access, GitHub does not answer, or the release does not exist. Check the network of the printer and try again later. |
 | "The checksum of the download is wrong." | The download was damaged. Run the line again. If it happens again, do not install and report it. |
 | "Not enough free space at ..." | Delete old print files and videos on the printer. |
@@ -99,12 +99,12 @@ Run the install line again. It creates the file and restores the program; your s
 
 ## An ACE unit is not found
 
-1. Open **Devices**. Is the unit listed, and does it have a **Place**? A unit without a place is not used. Press **Restart Firmware** after a change.
-2. Is the driver on? The drivers for CFS Nano and ace2k are off by default.
+1. Open **Devices**. Is the unit listed, and does it have a **Place** under **Device settings**? A unit without a place is not used. Press **Restart Firmware** after a change.
+2. Is the driver on? Look under **Devices**, **Drivers**. The drivers for CFS Nano and ace2k are off by default.
 3. Is the unit switched on, and does it have its own power supply?
 4. Does the printer see the cable? Run `ls /dev/serial/by-path/` before and after you plug it in. If no new line appears, the cable or the hub is the problem. Compare a home-made cable with the [table](INSTALL.md#the-usb-cable).
-5. Do you use a different USB adapter chip in the cable, such as a CH340? Add this line under `[ace]` in `ace.cfg` and restart Klipper: `v2_extra_usb_ids: 1a86:7523`
-6. Several ACE 2 Pro units on one cable need the **ACE 2 daisy chain** switch.
+5. Do you use a different USB adapter chip in the cable, such as a CH340? Add this line under `[ace]` in `ace.cfg` and restart Klipper: `v2_extra_usb_ids: 1a86:7523`. The file is in `/home/lava/printer_data/config/extended/`; in Fluidd, open the configuration files and the folder `extended`.
+6. Several ACE 2 Pro units on one cable need the **ACE 2 daisy chain** switch under **Devices**, **Drivers**.
 7. Switch the unit off and on.
 
 If the console says that the unit answers as a bootloader, its firmware is not running. Leave it powered and install the firmware again, see [ACE firmware](ACE-FIRMWARE.md#when-something-goes-wrong).

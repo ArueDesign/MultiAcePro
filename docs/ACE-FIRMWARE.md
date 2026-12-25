@@ -25,6 +25,8 @@ This page is about the firmware inside the **ACE 2 Pro**. The firmware of the pr
 
 ACE2-Open is community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research), based on Anycubic's version 1.1.31. Anycubic does not make or support it, and installing it may end the warranty of the unit. You install it at your own risk. In rare cases a unit can stay unusable for good.
 
+A unit with Anycubic's newer version 1.1.34 can be updated as well. The way back installs 1.1.31. The one-step update from 1.1.34 was not tested on a real unit.
+
 **Why 1.1.60O and not a higher number?** The versions 1.1.61O to 1.1.63O have known faults. MultiAce Pro therefore installs 1.1.60O. A unit that already has a higher version is shown as **Newer version installed** and is changed only if you choose that unit yourself.
 
 ## Before you start
@@ -32,7 +34,7 @@ ACE2-Open is community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-p
 - No print is running, and no filament is being loaded or unloaded.
 - The dryer of every ACE unit is off.
 - Unload the toolheads. The update does not check whether filament of a unit is loaded in a toolhead.
-- Each ACE 2 Pro has its own USB cable, directly or through a hub. The **ACE 2 daisy chain** switch must be off. A unit on a daisy chain cannot be updated, not even a single unit while the switch is on.
+- Each ACE 2 Pro has its own USB cable, directly or through a hub. The **ACE 2 daisy chain** switch (**Devices**, **Drivers**) must be off. A unit on a daisy chain cannot be updated, not even a single unit while the switch is on.
 - The printer has internet access the first time. The checked file is then kept on the printer.
 
 > [!WARNING]
@@ -97,7 +99,7 @@ We do not host or link to Anycubic's firmware. The update prepares the file on y
 
 | Image | Size in bytes | MD5 |
 |---|---|---|
-| Download, 1.1.61O baseline | | `0165af91eab3c0b38768b78da8dc0974` |
+| Download, 1.1.61O baseline | 79660 | `0165af91eab3c0b38768b78da8dc0974` |
 | Stock 1.1.31 | 71592 | `79fb22e7914bae1dc75ac91b30739c19` |
 | ACE2-Open 1.1.60O | 79582 | `0426c316ab6cac90bc2b334293c4bcba` |
 
@@ -121,12 +123,12 @@ Removing MultiAce Pro does not change the firmware of the units. If you want bot
 
 If the printer has no internet access, or the download fails, you can use Anycubic's own file `ACE2_V1.1.31_20260306` as `.bin` or `.swu`. Only this version fits.
 
-1. Open **Devices** and press **Update firmware** on the card of the unit. The part **ACE firmware** opens.
-2. As **Firmware source**, choose **Anycubic Stock**.
-3. Press **Choose firmware (.bin / .swu)** and select the file. If it is an encrypted `.swu`, enter its password. We cannot give you this password.
-4. Go back to the card **ACE 2 Pro firmware** and press **Update ACE firmware**.
+1. Open **Devices** and press **Update firmware** on the card of the unit.
+2. Under **Firmware source**, choose **Local firmware file**.
+3. Press **Choose file** and select the file. If it is a locked `.swu`, enter its password and press **Check file**. We cannot give you this password.
+4. Do not press **Flash…** there. Go back to the card **ACE 2 Pro firmware** and press **Update ACE firmware**.
 
-The same **ACE firmware** part also offers the single steps for experts, such as **Dry run** and **Patch to ACE2-Open**. They are described in [ACE2_FLASH.md](../multiace/docs/ACE2_FLASH.md).
+The same place also offers the single steps for experts, such as **Dry run** and the choice between **Anycubic Stock** and **ACE2-Open**. They are described in [ACE2_FLASH.md](../multiace/docs/ACE2_FLASH.md).
 
 ## When something goes wrong
 

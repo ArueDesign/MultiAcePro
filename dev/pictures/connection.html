@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>#pic{height:760px}.n{position:absolute;text-align:center;font-weight:650;font-size:15px;color:#fafaf7}.s{position:absolute;width:60px;text-align:center;font-size:14px;font-weight:650}</style>
+<div id="pic"></div><script src="parts.js"></script><script>
+const T = ["#c98a00", "#1f6fb5", "#b8433a", "#2f7d46"], S = [["#e8b923", "#7a4b2a", "#38a35a", "#4a4c50"], ["#f1f1ee", "#2e3033", "#d2483d", "#e07f2a"], ["#3a6fd0", "#8c8f94", "#e88a2c", "#d9d9d6"], ["#9a5fc9", "#5a5d62", "#7cc8c9", "#33353a"]];
+let svg = "", at = [];
+for (let u = 0; u < 4; u++) { const x = 26 + u * 210; at.push(unit(x, 64, 198, S[u])); const n = document.createElement("div"); n.className = "n"; n.textContent = "MMU " + (u + 1); box(n, x, 162, 198); pic.appendChild(n); }
+image("body", 270, 372, 340, 434.6);
+const hx = [365, 413.5, 462, 510.5].map(v => v), sx = [290, 390, 490, 590], sy = 306;
+const heads = hx.map((x, i) => image("head", x - 22.5, 380, 45, 88));
+const wires = document.createElement("div"); box(wires, 0, 0, 880, 760); pic.appendChild(wires);
+at.forEach((slots, u) => slots.forEach((x, i) => { svg += `<path d="M${x} 188 C${x} ${236 + i * 4} ${sx[i]} ${250} ${sx[i]} ${sy - 14}" stroke="${T[i]}" stroke-width="2.6" opacity=".9"/>`; }));
+sx.forEach((x, i) => { svg += `<path d="M${x} ${sy + 14} C${x} 356 ${hx[i]} 340 ${hx[i]} 386" stroke="${T[i]}" stroke-width="4"/><rect x="${x - 30}" y="${sy - 14}" width="60" height="28" rx="8" fill="#ecece8" stroke="${T[i]}" stroke-width="2"/><text x="${x}" y="${sy + 5}" text-anchor="middle" font-size="14" font-weight="650" fill="#1d1e1f">4 : 1</text>`; });
+// USB: every unit to the hub, the hub to the printer
+const usb = d => svg += `<path d="${d}" stroke="#1d1e1f" stroke-width="1.8" stroke-dasharray="5 4"/>`;
+usb("M202 72 V50 H865 V452 H803"); [412, 622, 832].forEach(x => usb(`M${x} 72 V52`)); usb("M690 452 H604");
+wires.innerHTML = `<svg viewBox="0 0 880 760" fill="none" font-family="Archivo">${svg}</svg>`;
+pic.insertAdjacentHTML("beforeend", `
+<h1 style="position:absolute;left:28px;top:14px">Four units, 16 spools, four toolheads</h1>
+<div class="card" style="left:690px;top:432px;width:112px;padding:9px 12px;text-align:center"><b style="margin:0">USB hub</b></div>
+<div class="card" style="left:640px;top:520px;width:212px"><b>USB cables</b><p>One adapter cable per ACE 2 Pro, all into a hub with its own power supply. Data only.</p></div>
+<div class="card" style="left:28px;top:430px;width:212px"><b>Tubes in Multi mode</b><p>Slot 1 of every unit goes to toolhead 1, slot 2 to toolhead 2, and so on.</p></div>
+<div class="card" style="left:28px;top:566px;width:212px"><b>With fewer units</b><p>Two units: four 2-to-1 splitters. One unit: no splitter, each slot straight to its toolhead.</p></div>`);
+hx.forEach((x, i) => { const s = document.createElement("div"); s.className = "s"; s.textContent = "T" + (i + 1); s.style.color = "#fafaf7"; box(s, x - 30, 462, 60); pic.appendChild(s); });
+</script>

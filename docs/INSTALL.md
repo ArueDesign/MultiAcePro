@@ -17,7 +17,7 @@ Allow about an hour for one unit, plus the time for building or buying the USB c
 
 ## 1. Check what you need
 
-- A Snapmaker U1 with firmware 1.4 up to, but not including, 2.2. The version is shown on the printer under **Settings**, **About**, **Firmware Version**. If yours is older or newer, read [U1 firmware](U1-FIRMWARE.md) first.
+- A Snapmaker U1 with firmware 1.4 up to, but not including, 2.3. The version is shown on the printer under **Settings**, **About**, **Firmware Version**. If yours is older or newer, read [U1 firmware](U1-FIRMWARE.md) first.
 - A Wi-Fi or cable network with internet access for the printer.
 - A computer with Windows, macOS or Linux in the same network.
 - The Wi-Fi password. The printer may ask for it once after the installation.
@@ -97,7 +97,7 @@ You will see lines like these. The versions and file names differ:
 MultiAce Pro installer
 Printer:   Snapmaker U1, firmware 2.1.2
 Installed: no multiACE
-Release:   MultiAce Pro 2.00.1
+Release:   MultiAce Pro 2.10.0
 Checksum is correct
 Backup:    /userdata/multiace-backups/multiace-20260101-120000.tar.gz
 Installing. This takes about a minute. Do not switch the printer off.
@@ -117,7 +117,7 @@ ssh root@192.168.1.50 "curl -fsSL https://raw.githubusercontent.com/ArueDesign/M
 
 If the installer has to ask a question, add `-t` after `ssh` so that you can answer it.
 
-**Already using multiACE?** The same line changes the original multiACE to MultiAce Pro and keeps your settings, spool list and slot labels. If your version is newer than this release, such as 2.01.1, the installer asks first, because this would be a step back.
+**Already using multiACE?** The same line changes the original multiACE to MultiAce Pro and keeps your settings, spool list and slot labels. If your version is newer than this release, the installer asks first, because this would be a step back.
 
 If the installer stops, it says why. The messages are explained in [Troubleshooting](TROUBLESHOOTING.md#the-installer-stops).
 
@@ -160,7 +160,7 @@ Every unit also needs its own power supply. The USB cable carries data only.
 
 You can mix unit types, up to four in total. If connections drop with several units, use a USB hub with its own power supply and short cables.
 
-**ACE 2 Pro daisy chain.** Several ACE 2 Pro units can also share one adapter cable, unit to unit through their chain ports. This is off by default. Switch on **ACE 2 daisy chain (several units on one cable)** under **Devices** and restart the firmware. Two rules apply:
+**ACE 2 Pro daisy chain.** Several ACE 2 Pro units can also share one adapter cable, unit to unit through their chain ports. This is off by default. Open **Devices**, then **Drivers** at the bottom, switch on **ACE 2 daisy chain (several units on one cable)** and restart the firmware. Two rules apply:
 
 - With the daisy chain on, no ACE 2 Pro can get a firmware update. Update the units first, each on its own cable.
 - The switch cannot be turned off while more than one unit is on a cable.
@@ -173,12 +173,7 @@ Decide how the slots reach the toolheads. You choose the matching mode later in 
 
 **Multi mode**, the usual choice for two or more units. Slot 1 of every unit goes to toolhead 1, slot 2 to toolhead 2, and so on:
 
-```text
-MMU 1 slot 1 --+
-MMU 2 slot 1 --+-- splitter -- toolhead 1
-MMU 3 slot 1 --+
-MMU 4 slot 1 --+
-```
+![Four units in Multi mode: slot 1 of every unit goes through a 4-to-1 splitter to toolhead 1, and so on](img/connection.webp)
 
 You need four splitters, one per toolhead: 2-way for two units, 3-way for three, 4-way for four. With one unit, run each slot straight to its toolhead.
 
@@ -202,7 +197,7 @@ Then switch on the units and the printer.
 
 ## 8. First setup in the page
 
-1. **Give each unit its place.** Open **Devices**. Every unit that was found is listed. Choose **Place** MMU 1 to MMU 4. Press **Locate** to see which box it is, and give it a **Name** if you like. Press **Restart Firmware** when the button appears. A unit keeps its place even in another USB port.
+1. **Give each unit its place.** Open **Devices**. Every unit that was found is listed. Open **Device settings** on the card of a unit and choose its **Place**, MMU 1 to MMU 4. Press **Locate** to see which box it is. You can also give it a **Name** there. Press **Restart Firmware** when the button appears. A unit keeps its place even in another USB port.
 2. **Choose the mode.** Open **Settings**, **Mode** and select the mode that matches your tubes. The toolheads must be empty to change to or from normal mode.
 3. **Update the ACE firmware**, if you want to use Bambu Lab or OpenSpool tags. See [step 9](#9-ace-firmware-and-tags).
 4. **Insert a spool.** Push the filament into a slot until the unit pulls it in. Insert one spool at a time and wait until the unit is still.
@@ -219,7 +214,8 @@ What a unit reads depends on its firmware:
 |---|---|---|
 | Anycubic | yes | yes |
 | Bambu Lab (genuine spools) | no | yes |
-| OpenSpool | no | yes |
+| OpenSpool, TigerTag, Elegoo, OpenTag3D and other [supported tags](../README.md#supported-filament-tags) | no | yes |
+| Any other tag with a readable number | no | as a number that you link to a spool |
 
 How to install ACE2-Open, and how to go back, is described in [ACE firmware](ACE-FIRMWARE.md).
 
@@ -233,11 +229,17 @@ Insert the spool and wait. The unit turns it to find the tag. In two timed tests
 
 ### Spools without a tag
 
-Many brands sell spools without a tag; the Overture spool that we checked had none. Click the slot on the Dashboard and choose the material, the vendor and the colour. The vendor list includes Bambu Lab, Overture, Polymaker, SUNLU, eSUN and others.
+Many brands sell spools without a tag. Click the slot on the Dashboard and choose the material, the vendor and the colour. The vendor list includes Bambu Lab, Overture, Polymaker, SUNLU, eSUN and others.
 
 These extra brands are names only. They bring no temperatures of their own; your slicer profile sets the temperatures of a print.
 
-### Your own tags
+### New tags
+
+When the page finds a tag that belongs to no spool, it says so on the Dashboard. Press **Set up spool**, search the filament library or fill in the form, and save. From then on the spool is recognised in every slot. **Assign to a spool** links the tag to a spool that is already in your list. A spool can have several tags, for example one on each side.
+
+If the brand uses its own layout, you can [add a tag format](ADD-A-TAG.md).
+
+### Write a sticker
 
 With ACE2-Open you can also write NFC stickers for spools without a tag. Use blank NTAG215 or NTAG216 stickers. NTAG213 is too small for an OpenSpool record with temperatures.
 
@@ -245,7 +247,7 @@ With ACE2-Open you can also write NFC stickers for spools without a tag. Use bla
 2. Choose the filament of the slot by hand.
 3. Press **Write to tag** in the slot window and choose the format: **OpenSpool** is the open standard, **Anycubic** is also read by units with stock firmware.
 
-Reading and writing these stickers was tested only in simulation so far. Phone apps such as TagMySpool (iPhone) and RFID ACE (Android) can write tags too, according to the multiACE wiki.
+Writing was tested only in simulation so far. Phone apps such as TagMySpool (iPhone) and RFID ACE (Android) can write tags too, according to the multiACE wiki.
 
 An OpenSpool record looks like this, with the type `application/json`:
 
@@ -261,7 +263,7 @@ There are three ways. The first one needs no change in your slicer.
 
 1. Slice in Snapmaker Orca as usual, then **export** the G-code to your computer instead of printing it.
 2. On the Dashboard, press **G-code** at the top and choose the file.
-3. Check which spool is used for each colour, then press **Print**.
+3. Check which spool is used for each colour, then press the print button, for example **Print with current layout**.
 
 **Use the printer profile.**
 
@@ -276,6 +278,52 @@ In this profile, filaments 1 to 4 are the four toolheads. Filament 5 is MMU 1 sl
 A file that is sliced with the normal profile and sent straight to the printer does not say which slot to use. With several units, or in head mode, use one of the ways above.
 
 Choose the profile for PET-CF, PPS-CF and PPA-CF by hand and compare the temperatures with the label of the spool.
+
+## Installer options
+
+Options go after `sh -s --`, for example `... | sh -s -- --check`.
+
+| Option | What it does |
+|---|---|
+| `--check` | Shows what is installed and what would happen. Changes nothing. |
+| `--version TAG` | Installs this release instead of the latest, for example `--version v2.10.0`. |
+| `--yes` | Answers yes to every question. Needed when there is no terminal to answer on. |
+| `--no-reboot` | Does not restart the printer at the end. |
+| `--ace-firmware` | Afterwards, updates the firmware of the ACE 2 Pro units. |
+| `--original` | Goes back to the original multiACE by decay71 and keeps the settings. On U1 firmware 2.2, add `--version v2.01.1`. |
+| `--uninstall` | Removes multiACE and restores the printer's own files. |
+| `--help` | Shows this list. |
+
+What the installer does, in this order:
+
+1. Checks that it runs as root on a Snapmaker U1, that the firmware is supported, that there is enough free space (80 MB) and that the printer is idle.
+2. Downloads the latest release from GitHub and compares its SHA-256 checksum.
+3. Saves a backup of the current program and settings on the printer, and prints where it is.
+4. Installs the program and the page, and restarts Klipper. If the installation fails, the previous files are put back.
+5. Waits until Klipper and the page answer, then prints the address of the page.
+6. Restarts the printer after a first installation.
+
+It stops without changing anything while a print is running or paused, or when the state of the printer is unknown. It also stops when multiACE is part of the firmware image, because two installers for the same files would break both. See [multiACE belongs to the firmware](TROUBLESHOOTING.md#multiace-belongs-to-the-paxx-extended-firmware).
+
+Sections that you added to `ace.cfg` yourself are not carried over by an update. The installer names them, and they stay in the backup.
+
+## Remove MultiAce Pro
+
+The commands are in the [README](../README.md#go-back-or-uninstall). Unload the toolheads first.
+
+`--uninstall` removes the program and your settings; a backup stays on the printer. The spool list and your own tag formats stay as well, and a later installation finds them again. The program tells you where they are.
+
+The file `/oem/.debug` stays as well. It makes the printer keep changed system files after a restart, and other changes to your printer may need it. If nothing else needs it, remove it in a root SSH session. The printer then restarts:
+
+```sh
+rm /oem/.debug && reboot
+```
+
+**Undo the last run:** the installer prints a line such as this one. Use the file name that it printed, and only while the printer still runs the firmware that it had when the backup was made.
+
+```sh
+tar -xzf /userdata/multiace-backups/multiace-20260101-120000.tar.gz -C / && reboot
+```
 
 ## Next
 

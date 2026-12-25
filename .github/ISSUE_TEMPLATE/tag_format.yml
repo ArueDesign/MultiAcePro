@@ -1,0 +1,46 @@
+name: Tag format
+description: Send a format file, or tag data of a brand that is not supported yet.
+labels: [tag format]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The guide [Add your own tag format](https://github.com/ArueDesign/MultiAcePro/blob/main/docs/ADD-A-TAG.md) explains how to get the tag data and how to write a format.
+        Please remove the unique number (UID) of your tag. "Download tag data" in the page leaves it out by default.
+  - type: input
+    id: brand
+    attributes:
+      label: Brand and filament
+      placeholder: for example Brand X, PETG, black
+    validations:
+      required: true
+  - type: textarea
+    id: label
+    attributes:
+      label: What is printed on the spool
+      description: Material, colour, temperatures and weight. We need this to compare it with the tag.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Tag data
+      description: The file from "Download tag data", or the pages of the tag as hexadecimal text.
+      render: json
+  - type: textarea
+    id: format
+    attributes:
+      label: Your format file, if you have one
+      render: json
+  - type: input
+    id: spec
+    attributes:
+      label: Public description of the format, if there is one
+      placeholder: https://
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Before you send it
+      options:
+        - label: The data contains no UID and no secret keys, and it may be published under GPL-3.0.
+          required: true

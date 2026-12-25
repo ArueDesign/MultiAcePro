@@ -1,203 +1,220 @@
 # MultiAce Pro
 
-MultiAce Pro connects one to four Anycubic ACE filament units to the Snapmaker U1, for up to 16 spools. It is a free fork of [multiACE](https://github.com/decay71/multiACE) by decay71 (version 2.00) with Bambu Lab tag reading, a new web page, a one-line installer and a firmware updater for the ACE 2 Pro.
+Run one to four Anycubic ACE filament units on the Snapmaker U1, with up to 16 spools, tag reading for Bambu Lab and other brands, and a live page for computer and phone. A free fork of [multiACE](https://github.com/decay71/multiACE) by decay71.
 
-Install it in a root SSH session on the printer:
+[![Release](https://img.shields.io/github/v/release/ArueDesign/MultiAcePro?label=release&color=e39a12)](https://github.com/ArueDesign/MultiAcePro/releases)
+[![Tests](https://github.com/ArueDesign/MultiAcePro/actions/workflows/tests.yml/badge.svg)](https://github.com/ArueDesign/MultiAcePro/actions/workflows/tests.yml)
+[![Based on multiACE 2.01.1](https://img.shields.io/badge/based_on-multiACE_2.01.1-3c3e3f)](https://github.com/decay71/multiACE)
+[![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-3c3e3f)](LICENSE)
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/dashboard-dark.webp">
+  <img src="docs/img/dashboard.webp" alt="The dashboard: a live picture of the printer with one ACE unit, four coloured spools and the four toolheads">
+</picture>
 
-The same line installs, updates and repairs. New to SSH? Follow the [step-by-step guide](docs/INSTALL.md) for Windows, Mac and Linux.
+<sub>All pictures of the page on this site show a simulated printer with example data.</sub>
 
-![The MultiAce Pro page with one ACE unit, example data](docs/img/dashboard.webp)
+**[Install](#install)** | **[What we added](#what-was-missing-and-what-we-added)** | **[Supported tags](#supported-filament-tags)** | **[Your own tags](#your-own-tags)** | **[Hardware](#supported-hardware-and-firmware)** | **[Guides](#guides)** | **[Changelog](CHANGELOG.md)**
 
-[Buy me a spool](https://aruedesign.ca/donate/?for=multiace-pro) if it helps your printing. The software is free; support is recommended, never required. You can also [support decay71, the author of multiACE](https://ko-fi.com/K3K610R4F9), whose work this is built on.
+> [!NOTE]
+> Used on a real Snapmaker U1 with one ACE 2 Pro. Two to four units, other unit types and other firmware versions were tested in simulation only. Every feature below says how it was tested, and [reports from other setups](https://github.com/ArueDesign/MultiAcePro/issues/new?template=hardware_report.yml) are welcome.
 
-## Contents
+## What was missing, and what we added
 
-- [Before you install](#before-you-install)
-- [What it adds to multiACE](#what-it-adds-to-multiace)
-- [Supported hardware and firmware](#supported-hardware-and-firmware)
-- [What was tested](#what-was-tested)
-- [What the installer does](#what-the-installer-does)
-- [Update](#update)
-- [ACE firmware](#ace-firmware)
-- [Go back or uninstall](#go-back-or-uninstall)
-- [Help](#help)
-- [Safety](#safety)
-- [Credits and licence](#credits-and-licence)
+multiACE is the work of decay71 and does most of the job: loading, swaps during a print, runout refill, drying, calibration, the print check, Spoolman and much more. All of that is still here. These are the gaps that we met on our own printer, and what we did about them.
 
-## Before you install
+| What was missing in multiACE | What MultiAce Pro does | How it was tested |
+|---|---|---|
+| **Bambu Lab spools.** On an ACE 2 Pro with ACE2-Open firmware, multiACE did not decode the tag itself. It knew the number of the tag, but the material and colour that the unit reported could be wrong. (On units with ace2k firmware, multiACE already reads the content.) | Insert a genuine Bambu Lab spool, and the slot shows its material, type, colour and brand. | On our printer: two timed inserts, 26 and 32 seconds |
+| **Other tag formats.** A tag in a format that the program did not know was only a number. | Reads TigerTag, Elegoo, OpenTag3D, SpoolEase, QIDI and links to Spoolman. New formats are small files, not program code. | Automated tests with published tag data |
+| **Your own tags.** There was no way to teach the program a new kind of tag. | [Add a format](docs/ADD-A-TAG.md) in the page, test it with the last tag that was read, share it with others. | Automated tests |
+| **Unknown spools.** You could link a new tag by assigning a spool to its slot, but the page did not point out a new tag, and there was no filament library. | The page tells you when it sees a new tag. Pick it from a library of more than 8,000 filaments, or fill in a short form, and the spool is known from then on. | Automated tests, simulated page |
+| **Moving a loaded spool.** Looking for a tag could turn a spool whose filament was in a toolhead. | A loaded slot is never turned to look for a tag. | Simulated |
+| **Labels after a quick swap.** The new spool could keep the label of the old one. | Another tag means another spool, and the label changes with it. | Simulated |
+| **Installing.** Several steps over SSH, or a ready-made firmware image. | One line. It checks the printer first, verifies the download, makes a backup of the program and the settings, and puts the previous files back if the installation fails. | Containers |
+| **ACE firmware.** One unit at a time, and for ACE2-Open 1.1.60O you had to find Anycubic's file yourself. | One button for up to four ACE 2 Pro units, one after another, with the way back to Anycubic's version. | Simulated; the firmware itself was installed on one real unit with an earlier script |
+| **Seeing what happens.** Cards for the units and toolheads, with small spools and connecting lines. | A live picture of the printer: every unit, spool, tube and toolhead, and the carriage during a print. | Simulated |
 
-- The printer must run U1 firmware **1.4 up to, but not including, 2.2**. Stock firmware 2.2.0 is **not** supported by this version. See [U1 firmware](docs/U1-FIRMWARE.md).
-- **Root Access** must be on, and the printer needs internet access.
-- Unload all toolheads on the printer's screen.
-- An ACE unit does not use a normal USB cable. See [Connect the ACE units](docs/INSTALL.md#7-connect-the-ace-units).
+<details>
+<summary>Smaller changes</summary>
 
-## What it adds to multiACE
+- OpenSpool tags also carry the sub-type, when reading and when writing.
+- An update is refused during a print and while the firmware of an ACE unit is being written, and it is undone when it fails.
+- An `ace.cfg` that cannot be merged is kept. The new defaults are put beside it as `ace.cfg.new`.
+- The page's server refuses changes that another website sends through your browser.
+- More brands in the slot menu, such as Overture, Polymaker, SUNLU and eSUN.
+- The page has a new layout for computers and phones. The Classic theme of multiACE was replaced.
 
-Everything multiACE 2.00 does is still there: loading and unloading, filament swaps during a print, runout refill, drying, calibration, the print preflight, Spoolman and more. On top of that:
+The full list is in the [changelog](CHANGELOG.md).
+</details>
 
-- **Bambu Lab tags.** A genuine Bambu Lab spool is read when you insert it: material, type, colour, brand and temperatures. This needs an ACE 2 Pro with the ACE2-Open firmware.
-- **Safer tag reading.** A slot that is loaded into a toolhead is never turned to look for a tag. A new spool with another tag does not keep the label of the old one. OpenSpool tags also carry the sub-type and the brand.
-- **More filament brands** in the slot menu, such as Bambu Lab, Overture, Polymaker, SUNLU and eSUN.
-- **A new web page** with a live picture of the printer and one to four units, for computers and phones, in English, German and Turkish, and partly in Chinese (the rest is shown in English).
-- **A one-line installer** that checks the printer first, verifies the download and makes a backup.
-- **An ACE firmware updater** that updates several ACE 2 Pro units, one after another.
+**Which one should you use?** Take the [original](https://github.com/decay71/multiACE) if you want a ready-made firmware image, or the version that decay71 supports. Take MultiAce Pro if you want to read Bambu Lab and other tags with ACE2-Open, add your own, or install with one line. You can switch in both directions and keep your settings.
 
-![The page with four ACE units (simulated)](docs/img/four-units.webp)
+## The page
 
-Both pictures show a simulated printer with example data. Internal names, file paths and macros are the same as in multiACE, so existing settings and macros keep working.
+<p align="center"><img src="docs/img/four-units.webp" width="640" alt="Four ACE units during a print: the carriage puts one toolhead back and takes the next"></p>
+
+| New tag found | Set up a spool from the library |
+|---|---|
+| ![A notice on the dashboard offers to set up the new tag](docs/img/new-tag.webp) | ![The window with the filament library and a short form](docs/img/set-up-spool.webp) |
+| **Spools and tag formats** | **Try your own format on a real tag** |
+| ![The spool list and the list of tag formats](docs/img/tag-formats.webp) | ![A format under test, with the values that were found on the tag](docs/img/format-test.webp) |
+
+<p align="center"><img src="docs/img/phone.webp" width="720" alt="Dashboard, new tag and spool window on a phone"></p>
+
+The page speaks English, German, Turkish and Chinese, in a light and a dark version.
+
+## Supported filament tags
+
+![How a tag becomes a spool: tag, ACE unit, MultiAce Pro, slot, spool list](docs/img/tags.webp)
+
+This table is for an ACE 2 Pro with the [ACE2-Open firmware](#ace-firmware). With Anycubic's own firmware, a unit reads Anycubic tags only.
+
+| Tag | Read | Write | How it was tested |
+|---|---|---|---|
+| Bambu Lab (genuine spools) | yes | no, the tags are locked | On our printer |
+| Anycubic | yes | yes | Simulated |
+| OpenSpool | yes | yes | Simulated |
+| TigerTag | yes | no | Published tag data |
+| Elegoo | yes | no | Published tag data |
+| OpenTag3D | yes | no | Published tag data |
+| SpoolEase | yes | no | Published tag data |
+| QIDI Box | yes | no | Published tag data |
+| Links to Spoolman, nfc2klipper, simple JSON tags | yes | no | Example data |
+| Any other tag with a readable number, such as Creality | as a number that you link to a spool; for some Creality tags the unit may also report a material (not tested) | no | Simulated |
+| Prusament and other OpenPrintTag | no, the antenna of the ACE cannot reach this kind of tag (ISO 15693) | no | |
+
+Temperatures and weights from a tag are shown for your information. They never change how the printer heats; that stays with your slicer.
+
+### Your own tags
+
+There are three ways, from the easiest to the most flexible:
+
+1. **Link any tag to a spool.** Insert the spool and press **Set up spool** when the page finds a new tag. This also works with a blank sticker.
+2. **Write a sticker** in the open OpenSpool format from the slot window. Use NTAG215 or NTAG216.
+3. **Add a format** when a brand uses its own layout. A format is a small text file that says where the material, the colour and the brand are. The page checks it and tries it on the last tag that was read, before you save it.
+
+The guide [Add your own tag format](docs/ADD-A-TAG.md) shows how, with an example. If your format would help others, please [send it to us](https://github.com/ArueDesign/MultiAcePro/issues/new?template=tag_format.yml), and it will be included for everyone.
+
+### Spoolman
+
+MultiAce Pro works with its own spool list or with [Spoolman](https://github.com/Donkie/Spoolman). With Spoolman, it finds a spool by its tag, books the used filament, and can create a new spool there after you confirm it. The tags of Spoolman 0.27 and later are supported. A tag that belongs to another spool in Spoolman, also an archived one, is moved only after you confirm it.
 
 ## Supported hardware and firmware
 
 | Part | Supported |
 |---|---|
 | Printer | Snapmaker U1 only |
-| U1 firmware | Stock 1.4 to 2.1, or a [paxx12 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) based on one of these. Support comes from multiACE 2.00; we tested only 2.1.2-paxx12-25. |
+| U1 firmware | Stock 1.4 to 2.2, or a [paxx12 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) based on one of these. We use 2.1.2-paxx12-25; the others rely on the work of multiACE. See [U1 firmware](docs/U1-FIRMWARE.md). |
 | Number of units | 1 to 4, mixed types possible |
 
-| Unit | Works with multiACE | Reads tags | ACE firmware updater |
+| Unit | Works | Reads tags | One-step ACE firmware update |
 |---|---|---|---|
+| Anycubic ACE 2 Pro, ACE2-Open 1.1.60O | yes | all tags in the table above | yes, back to stock |
 | Anycubic ACE 2 Pro, stock firmware 1.1.31 | yes | Anycubic | yes, to ACE2-Open |
-| Anycubic ACE 2 Pro, ACE2-Open 1.1.60O | yes | Anycubic, Bambu Lab, OpenSpool | yes, back to stock |
-| Anycubic ACE 2 Pro, ace2k firmware | yes, driver is off by default | see [ace2k](https://github.com/tobecwb/ace2k) | no, install stock 1.1.31 first |
+| Anycubic ACE 2 Pro, [ace2k](https://github.com/tobecwb/ace2k) firmware | yes, driver is off by default | Anycubic, OpenSpool, Bambu Lab and Snapmaker, as in multiACE; the other formats in simulation only | no, install stock 1.1.31 first |
 | Anycubic ACE Pro (first generation) | yes | Anycubic; others only with [community firmware](multiace/docs/GEN1_TAG_TUNNEL.md) | no |
 | Creality CFS Nano | yes, driver is off by default | no | no |
 
-Unit support comes from multiACE 2.00. MultiAce Pro itself was tried on one ACE 2 Pro only, as the next section explains.
+![How four ACE 2 Pro units are connected: USB hub, four 4-to-1 splitters, one tube per toolhead](docs/img/connection.webp)
 
-## What was tested
+An ACE unit does not use a normal USB cable. The [installation guide](docs/INSTALL.md#7-connect-the-ace-units) explains the adapter, the tubes, and the other ways to connect one to four units.
 
-**On real hardware:** one Snapmaker U1 with paxx12 Extended Firmware 2.1.2-paxx12-25 and one ACE 2 Pro.
+## Install
 
-- Installing ACE2-Open 1.1.60O on the unit. This was done with an earlier script that uses the same files and the same flasher, not with the new one-step update.
-- Reading genuine Bambu Lab spools when they are inserted. Two timed inserts took 26 and 32 seconds.
-- Loading filament.
+Before you start:
 
-**Only in simulation or automated tests:**
+- **Root Access** is on, and the printer has internet access.
+- The printer is idle, and all toolheads are unloaded.
 
-- Two, three and four units.
-- The one-line installer `install.sh`, and the one-step ACE firmware update in the page and on the command line.
-- OpenSpool and Anycubic tags, and writing tags.
-- The way back to the stock ACE firmware.
+Open a root SSH session on the printer and run this line:
 
-**Not tested by this project:** the stock U1 firmware and other Extended Firmware versions (support comes from multiACE 2.00), ACE Pro (first generation), CFS Nano, ace2k and the ACE 2 daisy chain.
+```sh
+curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh
+```
 
-If you use one of these, please [report how it went](https://github.com/ArueDesign/MultiAcePro/issues).
+The same line installs, updates and repairs. It also changes the original multiACE to MultiAce Pro and keeps your settings. When it is finished, open `http://PRINTER-IP/multiace/`.
 
-## What the installer does
-
-1. Checks that it runs as root on a Snapmaker U1, that the firmware is supported, that there is enough free space (80 MB) and that the printer is idle.
-2. Downloads the latest release from GitHub and compares its SHA-256 checksum.
-3. Saves a backup of the current program and settings on the printer, and prints where it is.
-4. Installs the program and the page, and restarts Klipper. If the installation fails, the previous files are put back.
-5. Waits until Klipper and the page answer, then prints the address of the page.
-6. Restarts the printer after a first installation.
-
-It stops without changing anything while a print is running or paused, or when the state of the printer is unknown.
-
-Options go after `sh -s --`, for example:
+To see first what would happen, without changing anything:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --check
 ```
 
-| Option | What it does |
-|---|---|
-| `--check` | Shows what is installed and what would happen. Changes nothing. |
-| `--version TAG` | Installs this release instead of the latest, for example `--version v2.00.1`. |
-| `--yes` | Answers yes to every question. Needed when there is no terminal to answer on. |
-| `--no-reboot` | Does not restart the printer at the end. |
-| `--ace-firmware` | Afterwards, updates the firmware of the ACE 2 Pro units. |
-| `--original` | Goes back to the original multiACE by decay71 and keeps the settings. |
-| `--uninstall` | Removes multiACE and restores the printer's own files. |
-| `--help` | Shows this list. |
+New to SSH? The [step-by-step guide](docs/INSTALL.md) covers Windows, Mac and Linux, and lists all options of the installer.
 
-Is multiACE already part of your firmware image? Then the installer stops, because two installers for the same files would break both. See [multiACE belongs to the firmware](docs/TROUBLESHOOTING.md#multiace-belongs-to-the-paxx-extended-firmware).
+### ACE firmware
 
-## Update
-
-Either run the install line again, or open the page and go to **Settings**, **MultiAce Pro updates**. Press **Check for updates**, then **Install update**.
-
-The install line is the more careful way: it makes a full backup and checks the U1 firmware version. The button in the page does neither. It only keeps a copy of `ace.cfg`.
-
-Your values, spool list and slot labels are kept. Sections that you added to `ace.cfg` yourself are not carried over. The installer names them, and they stay in the backup.
-
-Read [U1 firmware](docs/U1-FIRMWARE.md) before you update the firmware of the printer itself.
-
-## ACE firmware
-
-An ACE 2 Pro with Anycubic's own firmware reads Anycubic tags only. For Bambu Lab and OpenSpool tags it needs ACE2-Open 1.1.60O, community firmware by Simon-CR.
-
-In the page: **Devices** (on a phone: **Config**, then **Devices**), **ACE 2 Pro firmware**, **Update ACE firmware**.
-
-On the command line:
+For Bambu Lab and other tags, an ACE 2 Pro needs ACE2-Open 1.1.60O, community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research). In the page, open **Devices**, **ACE 2 Pro firmware** and press **Update ACE firmware**. Or use the installer:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --ace-firmware
 ```
 
-Units are updated one after another. If one fails, the others are left alone. Read [ACE firmware](docs/ACE-FIRMWARE.md) first; it also explains the way back.
+![The firmware update of four units, one after another](docs/img/ace-firmware.webp)
 
-## Go back or uninstall
+Units are updated one after another. If one fails, the others are left alone. Please read [ACE firmware](docs/ACE-FIRMWARE.md) first; it also explains the way back.
 
-**Back to the original multiACE by decay71**, with your settings:
+### Update
+
+Run the install line again, or open **Settings**, **MultiAce Pro updates** in the page. Your settings, spool list, tag formats and slot labels are kept. The install line is the more careful way: it keeps a full backup and checks the firmware of the printer.
+
+Read [U1 firmware](docs/U1-FIRMWARE.md) before you update the printer itself.
+
+### Go back or uninstall
+
+Back to the original multiACE by decay71, with your settings:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --original
 ```
 
-**Remove everything** and restore the printer's own files:
+On U1 firmware 2.2, name the version: `--original --version v2.01.1`. The latest final release, 2.00, does not support 2.2.
+
+Remove everything and restore the printer's own files:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ArueDesign/MultiAcePro/main/install.sh | sh -s -- --uninstall
 ```
 
-Unload the toolheads first. `--uninstall` also removes your settings and spool list; a backup stays on the printer. Neither command changes the firmware inside the ACE units.
+Unload the toolheads first. Neither command changes the firmware inside the ACE units. What stays on the printer is described in the [installation guide](docs/INSTALL.md#remove-multiace-pro).
 
-The file `/oem/.debug` stays on the printer after `--uninstall`. It makes the printer keep changed system files after a restart, and other changes to your printer may need it. If nothing else needs it, remove it in a root SSH session. The printer then restarts:
-
-```sh
-rm /oem/.debug && reboot
-```
-
-**Undo the last run:** the installer prints a line such as this one. Use the file name that it printed.
-
-```sh
-tar -xzf /userdata/multiace-backups/multiace-20260101-120000.tar.gz -C / && reboot
-```
-
-Only do this while the printer still runs the firmware that it had when the backup was made.
-
-## Help
+## Guides
 
 | Guide | Content |
 |---|---|
-| [Installation](docs/INSTALL.md) | Step by step, cables and tubes for 1 to 4 units, slicer, tags |
+| [Installation](docs/INSTALL.md) | Step by step, cables and tubes for 1 to 4 units, slicer, installer options |
+| [Add your own tag format](docs/ADD-A-TAG.md) | Link, write and describe tags, with an example |
 | [ACE firmware](docs/ACE-FIRMWARE.md) | Update, way back, what to do when it fails |
 | [U1 firmware](docs/U1-FIRMWARE.md) | Which versions work, how to update the printer |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Problems by symptom, log files |
-| [multiACE wiki](https://github.com/decay71/multiACE/wiki) | Everything about daily use, by the original project |
+| [multiACE wiki](https://github.com/decay71/multiACE/wiki) | Everyday use, by the original project |
 
 Please report problems with MultiAce Pro [here](https://github.com/ArueDesign/MultiAcePro/issues), not to decay71, who does not support this version.
 
-## Safety
+## Take part
+
+You do not have to write code to help. The most useful things right now:
+
+- **A hardware report** from a setup that we could not test, such as two to four units, an ACE Pro, or stock firmware
+- **A tag format** for a brand that is missing
+- **A correction** of the German, Turkish or Chinese text
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how.
+
+## Safety and privacy
 
 - This software replaces system files of the printer and can write firmware to the ACE units. You use it at your own risk and without any warranty. It may affect the warranty of your devices. In rare cases an ACE unit can stay unusable for good after a firmware update.
 - Never cut the power of the printer or of an ACE unit during an installation or a firmware update, and leave the USB cables plugged in.
-- Never update during a print.
 - Root Access gives full control over the printer. Use it only in a network that you trust, and never open the printer to the internet.
+- MultiAce Pro sends no usage data. It contacts GitHub when you install, look for updates or prepare the ACE firmware, and PyPI when the page is installed. When you open a file in the print check, your browser may load the Python runtime Pyodide from cdn.jsdelivr.net; the file itself stays between your browser and the printer.
 
-## Privacy
+## Credits, support and licence
 
-MultiAce Pro sends no usage data. It contacts GitHub when you install, look for updates or prepare the ACE firmware, and PyPI when the page is installed. When you open a file in the print preflight, your browser may load the Python runtime Pyodide from cdn.jsdelivr.net; the file itself stays between your browser and the printer. The support links open only when you click them.
+MultiAce Pro is multiACE by **[decay71](https://github.com/decay71)** with changes. It also stands on the work of **[paxx12](https://github.com/paxx12)** (Extended Firmware), **[BlackFrogKok](https://github.com/BlackFrogKok)** (SnapAce), **[Simon-CR](https://github.com/Simon-CR)** (ACE2-Open), **[hakimio](https://github.com/hakimio)** (ACE 2 Pro protocol), **[tobecwb](https://github.com/tobecwb)** (ace2k), the [Bambu Research Group](https://github.com/Bambu-Research-Group/RFID-Tag-Guide), [Spoolman](https://github.com/Donkie/Spoolman) and many others. They are all named in [CREDITS.md](CREDITS.md).
 
-## Credits and licence
+The software is free. If you want to support the work, please think of [decay71, the author of multiACE](https://ko-fi.com/K3K610R4F9), first. You can also [support MultiAce Pro](https://aruedesign.ca/donate/?for=multiace-pro).
 
-MultiAce Pro is multiACE by **decay71** with changes. Many other people did the research and wrote the code that make this possible. They are all named in [CREDITS.md](CREDITS.md).
-
-Licence: [GPL-3.0](LICENSE). Notices for the included parts are in [NOTICE.md](NOTICE.md), changes in [CHANGELOG.md](CHANGELOG.md).
+Licence: [GPL-3.0](LICENSE). Notices for the included parts are in [NOTICE.md](NOTICE.md).
 
 Independent project. Not affiliated with or endorsed by Snapmaker, Anycubic, Bambu Lab, Creality or any other company named here.

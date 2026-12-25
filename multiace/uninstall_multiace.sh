@@ -154,6 +154,8 @@ rm -f "$EXTRAS_DIR/ace_macro_layout.py"
 rm -f "$EXTRAS_DIR/ace_tipform.py"
 rm -f "$EXTRAS_DIR/ace_bg_swap.py"
 rm -f "$EXTRAS_DIR/ace_rc522.py"
+rm -f "$EXTRAS_DIR/ace_tag_formats.py"
+rm -rf "$EXTRAS_DIR/ace_tag_formats_data"
 rm -f "$EXTRAS_DIR/ace_gen1_tunnel.py"
 rm -f "$EXTRAS_DIR/ace_resistance.py"
 rm -f "$EXTRAS_DIR/ace_display.py"
@@ -275,9 +277,28 @@ if [ -d /home/lava/multiace_web ]; then
     log "  /home/lava/multiace_web removed"
 fi
 rm -f /home/lava/printer_data/logs/multiace_web.log
+# The user's own work stays: tag formats and the spool list.
+OWN_FORMATS="$MULTIACE_DIR/tag_formats"
+SPOOL_LIST="${HOME_DIR}/printer_data/config/persistent/multiace_spools.json"
 if [ -d "$MULTIACE_DIR" ]; then
-    rm -rf "$MULTIACE_DIR"
-    log "  multiace config directory removed"
+    KEEP_FORMATS=0
+    for f in "$OWN_FORMATS"/*.json; do
+        if [ -f "$f" ]; then KEEP_FORMATS=1; fi
+    done
+    if [ "$KEEP_FORMATS" = "1" ]; then
+        for f in "$MULTIACE_DIR"/* "$MULTIACE_DIR"/.[!.]*; do
+            if [ "$f" != "$OWN_FORMATS" ]; then rm -rf "$f"; fi
+        done
+        log "  multiace config directory emptied"
+        log "  Kept your own tag formats: $OWN_FORMATS"
+    else
+        rm -rf "$MULTIACE_DIR"
+        log "  multiace config directory removed"
+    fi
+fi
+rm -f "${HOME_DIR}/printer_data/config/persistent/multiace_tag_captures.json"
+if [ -f "$SPOOL_LIST" ]; then
+    log "  Kept the spool list: $SPOOL_LIST"
 fi
 if [ -f "$PRINTER_CFG" ]; then
     if grep -q "extended/ace.cfg" "$PRINTER_CFG"; then

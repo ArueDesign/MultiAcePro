@@ -1,0 +1,33 @@
+{
+  "schema": "tagformat/1",
+  "id": "opentag3d-v2",
+  "name": "OpenTag3D 2.x",
+  "spec": "https://opentag3d.info/spec",
+  "match": {
+    "ndef": {"mime": "application/opentag3d"},
+    "when": [{"at": 0, "type": "u16", "min": 2000, "max": 2999}]
+  },
+  "base": "payload",
+  "endian": "big",
+  "fields": {
+    "material": {"at": 2, "len": 5, "type": "text"},
+    "subtype": {"at": 7, "len": 5, "type": "text"},
+    "brand": {"at": 12, "len": 16, "type": "text"},
+    "color_name": {"at": 28, "len": 32, "type": "text"},
+    "color": {"at": 60, "type": "rgba"},
+    "color2": {"at": 64, "type": "rgba", "empty": "00000000"},
+    "color3": {"at": 68, "type": "rgba", "empty": "00000000"},
+    "color4": {"at": 72, "type": "rgba", "empty": "00000000"},
+    "diameter_mm": {"at": 140, "type": "u16", "scale": 0.001},
+    "temp": {"at": 144, "type": "u8", "scale": 5, "empty": 0},
+    "min_temp": {"at": 145, "type": "u8", "scale": 5, "empty": 0},
+    "max_temp": {"at": 146, "type": "u8", "scale": 5, "empty": 0},
+    "bed_temp": {"at": 148, "type": "u8", "scale": 5, "empty": 0},
+    "bed_min_temp": {"at": 149, "type": "u8", "scale": 5, "empty": 0},
+    "bed_max_temp": {"at": 150, "type": "u8", "scale": 5, "empty": 0},
+    "dry_temp": {"at": 154, "type": "u8", "scale": 5, "empty": 0},
+    "dry_hours": {"at": 155, "type": "u8", "empty": 0},
+    "density": {"at": 156, "type": "u16", "scale": 0.001},
+    "weight_g": {"at": 158, "type": "u16"}
+  }
+}

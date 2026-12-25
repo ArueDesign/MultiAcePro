@@ -1,0 +1,19 @@
+{
+  "schema": "tagformat/1",
+  "id": "spoolease",
+  "name": "SpoolEase",
+  "spec": "https://github.com/yanshay/SpoolEase",
+  "note": "The parameter ID is the number of the spool in SpoolEase, not in Spoolman.",
+  "match": {"ndef": {"uri": "(?i)^https?://tag\\.spoolease\\.io/S1/"}},
+  "query": {
+    "material": "M",
+    "subtype": "MS",
+    "brand": "B",
+    "color": "CC",
+    "color_name": "CN",
+    "min_temp": "NN",
+    "max_temp": "NX",
+    "weight_g": "WL"
+  },
+  "split": {"color": ";"}
+}

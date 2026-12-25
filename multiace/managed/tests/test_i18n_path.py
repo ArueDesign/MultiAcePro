@@ -24,10 +24,10 @@ class I18nPathTests(unittest.TestCase):
 
     def test_managed_package_root_layout(self) -> None:
         with tempfile.TemporaryDirectory(prefix="multiace-i18n-root-") as tmp:
-            root = Path(tmp) / "multiace"
+            root = Path(tmp).resolve() / "multiace"
             catalog = root / "i18n"
             catalog.mkdir(parents=True)
-            module_file = self._module_file(Path(tmp))
+            module_file = self._module_file(Path(tmp).resolve())
 
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("MULTIACE_I18N_DIR", None)
@@ -35,10 +35,10 @@ class I18nPathTests(unittest.TestCase):
 
     def test_standalone_web_layout_fallback(self) -> None:
         with tempfile.TemporaryDirectory(prefix="multiace-i18n-web-") as tmp:
-            root = Path(tmp) / "multiace"
+            root = Path(tmp).resolve() / "multiace"
             catalog = root / "web" / "i18n"
             catalog.mkdir(parents=True)
-            module_file = self._module_file(Path(tmp))
+            module_file = self._module_file(Path(tmp).resolve())
 
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("MULTIACE_I18N_DIR", None)
@@ -46,21 +46,21 @@ class I18nPathTests(unittest.TestCase):
 
     def test_explicit_override_wins(self) -> None:
         with tempfile.TemporaryDirectory(prefix="multiace-i18n-override-") as tmp:
-            root = Path(tmp) / "multiace"
+            root = Path(tmp).resolve() / "multiace"
             root_catalog = root / "i18n"
             root_catalog.mkdir(parents=True)
-            module_file = self._module_file(Path(tmp))
-            override = Path(tmp) / "external-catalogs"
+            module_file = self._module_file(Path(tmp).resolve())
+            override = Path(tmp).resolve() / "external-catalogs"
 
             with patch.dict(os.environ, {"MULTIACE_I18N_DIR": str(override)}):
                 self.assertEqual(resolve_i18n_dir(module_file), override)
 
     def test_managed_app_dir_override(self) -> None:
         with tempfile.TemporaryDirectory(prefix="multiace-i18n-app-override-") as tmp:
-            app_root = Path(tmp) / "active-package"
+            app_root = Path(tmp).resolve() / "active-package"
             catalog = app_root / "i18n"
             catalog.mkdir(parents=True)
-            module_file = self._module_file(Path(tmp) / "fallback")
+            module_file = self._module_file(Path(tmp).resolve() / "fallback")
 
             with patch.dict(os.environ, {"MULTIACE_APP_DIR": str(app_root)}):
                 os.environ.pop("MULTIACE_I18N_DIR", None)

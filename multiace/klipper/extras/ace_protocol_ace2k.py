@@ -95,6 +95,10 @@ import threading
 import time
 import zlib
 
+try:
+    from . import ace_tag_formats as tag_formats
+except ImportError:
+    tag_formats = None
 from .ace_protocol import AceProtocol
 
 # --- Klipper's MCU protocol (from ace2k's flasher, klipper.py) ------------
@@ -547,6 +551,7 @@ def port_label(path):
 
 NTAG_FIRST_READ = (0, 0, 3, b'')     # op 0, page 0, three groups (0-11)
 NTAG_GROUP_PAGES = 4
+MIFARE_FORMAT_KEYS = 3               # tag format files: keys tried per card
 NTAG_STEP_GROUPS = 3
 NTAG_PAGE_MAX = 244                  # highest first page a step may name
 ANYCUBIC_LAST_PAGE = 39              # the NTAG213 user area (4-39)
@@ -624,6 +629,9 @@ class _Bambu(object):
     temperatures, 12 production date, 14 length."""
     name = 'bambu'
     sectors = {0: 0b110, 1: 0b111, 3: 0b101}
+    # Block 9, the number both chips of a roll share. Read last; without it
+    # the record is still complete.
+    optional = (2, 0b010)
 
     @staticmethod
     def key_for(uid, sector):
@@ -638,13 +646,26 @@ class _Bambu(object):
         name = _cstr(b[4], 0, 16)
         if not (material or name):
             return None
-        return {'fmt': 'bambu', 'brand': 'Bambu Lab',
-                'type': _bambu_type(material, name),
-                # 00000000 = clear filament, not black
-                'color': (list(bytearray(b[5][0:3])) if any(b[5][0:4])
-                          else [0xF0, 0xF0, 0xF0]),
+        # 00000000 = clear filament, not black
+        color = (list(bytearray(b[5][0:3])) if any(b[5][0:4])
+                 else [0xF0, 0xF0, 0xF0])
+        kind = _bambu_type(material, name)
+        info = {'material': kind, 'brand': 'Bambu Lab',
+                'color': '%02X%02X%02X' % tuple(color),
                 'weight_g': _u16(b[5], 4),
-                'article': _cstr(b[1], 8, 8)}
+                'diameter_mm': struct.unpack_from('<f', bytes(b[5]), 8)[0]}
+        if 6 in b:
+            # Block 6: drying, bed and hotend, u16 little endian (checked
+            # against five published dumps; the bed is mostly 0 = not set).
+            info.update(dry_temp=_u16(b[6], 0), dry_hours=_u16(b[6], 2),
+                        bed_temp=_u16(b[6], 6), max_temp=_u16(b[6], 8),
+                        min_temp=_u16(b[6], 10))
+        rec = {'fmt': 'bambu', 'brand': 'Bambu Lab', 'type': kind,
+               'color': color, 'weight_g': _u16(b[5], 4),
+               'article': _cstr(b[1], 8, 8), 'info': info}
+        if any(bytearray(b.get(9) or b'')):
+            rec['tray_uid'] = bytes(b[9]).hex().upper()
+        return rec
 
 
 class _Snapmaker(object):
@@ -653,6 +674,7 @@ class _Snapmaker(object):
     (OpenRFID layout); the RSA signature is not checked."""
     name = 'snapmaker'
     sectors = {0: 0b111, 1: 0b111, 2: 0b111}
+    optional = None
     MAIN = {1: 'PLA', 2: 'PETG', 3: 'ABS', 4: 'TPU', 5: 'PVA'}
     SUB = {1: 'Basic', 2: 'Matte', 3: 'SnapSpeed', 4: 'Silk', 5: 'Support',
            6: 'HF', 7: '95A', 8: '95A HF'}
@@ -673,15 +695,63 @@ class _Snapmaker(object):
         if not material:
             return None
         color = list(img[80:83]) if img[72] else [0, 0, 0]
-        return {'fmt': 'snapmaker',
-                'brand': _cstr(img, 16, 16) or 'Snapmaker',
-                'type': _type_with_name(material,
-                                        cls.SUB.get(_u16(img, 68), '')),
+        brand = _cstr(img, 16, 16) or 'Snapmaker'
+        kind = _type_with_name(material, cls.SUB.get(_u16(img, 68), ''))
+        return {'fmt': 'snapmaker', 'brand': brand, 'type': kind,
                 'color': color, 'weight_g': _u16(img, 130),
-                'article': str(struct.unpack_from('<I', bytes(img), 96)[0])}
+                'article': str(struct.unpack_from('<I', bytes(img), 96)[0]),
+                'info': {'material': kind, 'brand': brand,
+                         'color': '%02X%02X%02X' % tuple(color),
+                         'weight_g': _u16(img, 130),
+                         'diameter_mm': _u16(img, 128) / 100.0,
+                         'dry_temp': _u16(img, 144),
+                         'dry_hours': _u16(img, 146),
+                         'max_temp': _u16(img, 148),
+                         'min_temp': _u16(img, 150),
+                         'bed_temp': _u16(img, 154)}}
 
 
 MIFARE_BRANDS = (_Bambu, _Snapmaker)
+
+
+class _FormatBrand(object):
+    """One key and block the tag format files ask for (QIDI)."""
+    optional = None
+
+    def __init__(self, registry, key, block):
+        self.registry, self.key = registry, key
+        self.name = 'format %s %d' % (key.hex(), block)
+        self.sectors = {block // MIFARE_BLOCKS_PER_SECTOR:
+                        1 << (block % MIFARE_BLOCKS_PER_SECTOR)}
+
+    def key_for(self, uid, sector):
+        return self.key
+
+    def decode(self, blocks):
+        return _format_record(tag_formats.decode_mifare(blocks, '',
+                                                        self.registry))
+
+
+def _format_brands():
+    if tag_formats is None:
+        return ()
+    registry = tag_formats.current()
+    return tuple(_FormatBrand(registry, key, block) for key, block
+                 in tag_formats.mifare_plan(registry)[:MIFARE_FORMAT_KEYS])
+
+
+def _format_record(info):
+    """The tag record from the result of a format file. 'type' is empty for
+    a tag that only names a spool."""
+    if info is None:
+        return None
+    kind = info.get('material', '')
+    return {'fmt': info['format'],
+            'type': _type_with_name(kind, info.get('subtype', ''))
+            if kind else '',
+            'color': _rgb(info.get('color') or ''),
+            'brand': info.get('brand', ''),
+            'weight_g': info.get('weight_g', 0), 'info': info}
 
 
 def _ntag_decoders():
@@ -709,7 +779,12 @@ class TagPlan(object):
         self.pages = {}
         self.blocks = {}
         self.auth_failed = set()     # (brand, sector)
-        self.brand = 0               # index into MIFARE_BRANDS
+        # The brands with their own keys, then the format files with one.
+        self.brands = MIFARE_BRANDS + (_format_brands()
+                                       if self.kind == 'mifare' else ())
+        self.brand = 0               # index into brands
+        self.seen = None             # raw data of a block read by a format
+        self.optional_done = False   # the brand's optional sector was asked
 
     # -- NTAG ---------------------------------------------------------------
 
@@ -754,26 +829,39 @@ class TagPlan(object):
             return min(4 + (end + 3) // 4, self._user_last_page())
         return None
 
+    def _ntag_last_wanted(self):
+        """Pages up to 39 are read behind a short record or an unknown start
+        as well: some makers (Elegoo) keep the filament data there."""
+        return min(ANYCUBIC_LAST_PAGE, self._user_last_page())
+
     def _ntag_step(self):
         if any(p not in self.pages for p in range(0, 12)):
             return NTAG_FIRST_READ
-        last = self._ntag_last_needed()
-        if last is None:
-            return None
-        page = 4
-        while page <= last:
-            if page not in self.pages:
-                groups = min(NTAG_STEP_GROUPS,
-                             (last - page) // NTAG_GROUP_PAGES + 1)
-                return (0, min(page, NTAG_PAGE_MAX), groups, b'')
-            page += 1
+        lasts = [self._ntag_last_needed() or 0]
+        if not self.optional_done:
+            lasts.append(self._ntag_last_wanted())
+        for last in lasts:
+            for page in range(4, last + 1):
+                if page not in self.pages:
+                    groups = min(NTAG_STEP_GROUPS,
+                                 (last - page) // NTAG_GROUP_PAGES + 1)
+                    return (0, min(page, NTAG_PAGE_MAX), groups, b'')
         return None
+
+    def raw(self):
+        """The data for the capture file and the format files: (kind, first
+        page or block, bytes) or None."""
+        if self.kind == 'ntag':
+            last = max(self._ntag_last_needed() or 0,
+                       self._ntag_last_wanted())
+            data = self._ntag_bytes(4, last)
+            if len(data) == (last - 3) * 4:
+                return 'ntag', 4, data
+        return self.seen
 
     def _ntag_decode(self):
         last = self._ntag_last_needed()
-        if last is None:
-            return None
-        data = self._ntag_bytes(4, last)
+        data = self._ntag_bytes(4, max(last or 0, self._ntag_last_wanted()))
         rc = _ntag_decoders()
         if rc is None:
             return None
@@ -783,20 +871,23 @@ class TagPlan(object):
                 return {'fmt': 'anycubic', 'type': any_['material'],
                         'color': _rgb(any_.get('color') or ''),
                         'brand': any_.get('brand', ''),
-                        'sku': any_.get('sku', '')}
+                        'sku': any_.get('sku', ''),
+                        'info': any_.get('info')}
             return None
         osp = rc._openspool_decode(data)
         if osp and (osp.get('material') or '').strip():
             return {'fmt': 'openspool', 'type': osp['material'],
                     'color': _rgb(osp.get('color') or ''),
-                    'brand': osp.get('vendor', '')}
-        return None
+                    'brand': osp.get('vendor', ''),
+                    'info': osp.get('info')}
+        return _format_record(tag_formats.decode(
+            data, '', tag_formats.current(), partial=self.raw() is None))
 
     # -- MIFARE -------------------------------------------------------------
 
     def _mifare_step(self):
-        while self.brand < len(MIFARE_BRANDS):
-            fmt = MIFARE_BRANDS[self.brand]
+        while self.brand < len(self.brands):
+            fmt = self.brands[self.brand]
             declined = False
             for sector, mask in sorted(fmt.sectors.items()):
                 if (fmt.name, sector) in self.auth_failed:
@@ -807,15 +898,26 @@ class TagPlan(object):
                 if any(b not in self.blocks for b in wanted):
                     return (1, sector, mask, fmt.key_for(self.uid, sector))
             if not declined:
-                return None
+                if fmt.optional and not self.optional_done:
+                    sector, mask = fmt.optional
+                    return (1, sector, mask, fmt.key_for(self.uid, sector))
+                if self.brand < len(MIFARE_BRANDS):
+                    return None
+                # A key anybody may use proves nothing: when the block is
+                # not this format's, the next one gets its turn.
+                block, data = next(iter(self.blocks.items()))
+                self.seen = self.seen or ('mifare', block, data)
+                if fmt.decode(self.blocks) is not None:
+                    self.seen = ('mifare', block, data)
+                    return None
             self.brand += 1
             self.blocks = {}
         return None
 
     def _mifare_decode(self):
-        if self.brand >= len(MIFARE_BRANDS):
+        if self.brand >= len(self.brands):
             return None
-        fmt = MIFARE_BRANDS[self.brand]
+        fmt = self.brands[self.brand]
         for sector, mask in fmt.sectors.items():
             for i in range(3):
                 if mask >> i & 1 and (sector * MIFARE_BLOCKS_PER_SECTOR + i
@@ -836,10 +938,24 @@ class TagPlan(object):
             return self._mifare_step()
         return None
 
+    def is_optional(self, step):
+        """A step whose failure costs nothing the record needs."""
+        if step[0] == 0:
+            return (all(p in self.pages for p in range(12))
+                    and step[1] > (self._ntag_last_needed() or 0))
+        if self.brand >= len(self.brands):
+            return False
+        opt = self.brands[self.brand].optional
+        return bool(opt) and step[1] == opt[0]
+
     def feed(self, step, frames):
         """Take one step's frames: 'ok', 'gone' (the unit lost the tag) or
         'error' (a malformed answer; the step may be sent once more)."""
         op, arg = step[0], step[1]
+        if self.is_optional(step):
+            # A failure ends it: the record does not need these.
+            self.optional_done = op != 0 or any(f[1] != 0 for f in frames)
+            frames = [f for f in frames if f[1] == 0]
         for block, status, data in frames:
             if status == 0:
                 if op == 0:
@@ -850,9 +966,8 @@ class TagPlan(object):
                 else:
                     self.blocks[block] = bytes(data)
             elif status == 1:
-                if op != 0 and self.brand < len(MIFARE_BRANDS):
-                    self.auth_failed.add((MIFARE_BRANDS[self.brand].name,
-                                          arg))
+                if op != 0 and self.brand < len(self.brands):
+                    self.auth_failed.add((self.brands[self.brand].name, arg))
                 return 'ok'
             elif status == 2:
                 return 'gone'
@@ -2625,6 +2740,8 @@ class Ace2kLink(object):
             if step is None:
                 break
             got = self._tag_step(lane, sess, step)
+            if plan.is_optional(step) and not isinstance(got, list):
+                break           # nothing lost, the record is complete
             if got == 'closed':
                 outcome = 'closed'
                 break
@@ -2656,6 +2773,9 @@ class Ace2kLink(object):
             return
         if rec is None:
             rec = {'fmt': plan.kind if plan.kind != 'other' else ''}
+        raw = plan.raw()
+        if raw is not None:
+            rec['raw'] = [raw[0], raw[1], raw[2].hex()]
         rec['uid'] = uid_text
         self._send('ace2k_rfid_done', lane=lane, session=sess['session'],
                    result=1)

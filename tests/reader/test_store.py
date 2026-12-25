@@ -1,5 +1,5 @@
 """ace.py's tag store, the names, the labels of the web backend, the write
-command and the apply script."""
+command."""
 import contextlib
 import io
 import json
@@ -204,7 +204,7 @@ class Labels(unittest.TestCase):
     def setUpClass(cls):
         import importlib.util
         import sys
-        p = os.path.join(load.PATCHED, 'web', 'backend')
+        p = os.path.join(load.CODE, 'web', 'backend')
         sys.path.insert(0, p)
         spec = importlib.util.spec_from_file_location(
             'mace_main', os.path.join(p, 'main.py'))
@@ -289,54 +289,6 @@ class Labels(unittest.TestCase):
 
     def test_weight_reaches_the_page(self):
         self.assertEqual(self.state(UID)['tag_weight_g'], 1000)
-
-
-@unittest.skipUnless(load.SRC, 'multiACE v2.00 is not here (MULTIACE_SRC)')
-class Apply(unittest.TestCase):
-    def tree(self, src=load.SRC):
-        d = os.path.join(load.TMP, 'tree')
-        shutil.rmtree(d, True)
-        with open(load.rfid_apply.SUMS) as f:
-            for p in json.load(f):
-                os.makedirs(os.path.dirname(os.path.join(d, p)),
-                            exist_ok=True)
-                shutil.copy(os.path.join(src, p), os.path.join(d, p))
-        return d
-
-    def go(self, d, **kw):
-        out = []
-        return load.rfid_apply.run(d, out=out.append, **kw), '\n'.join(out)
-
-    def bytes(self, d):
-        return {p: pathlib.Path(d, p).read_bytes() for p in (
-            'klipper/extras/ace.py', 'klipper/extras/ace_rc522.py',
-            'web/backend/main.py', 'web/frontend/app.js')}
-
-    def test_check_apply_revert(self):
-        d = self.tree()
-        a = self.bytes(d)
-        self.assertEqual(self.go(d, check=True, web=True)[0], 0)
-        self.assertEqual(self.bytes(d), a)
-        self.assertEqual(self.go(d)[0], 0)
-        b = self.bytes(d)
-        self.assertNotEqual(b, a)
-        self.assertEqual(b['web/frontend/app.js'], a['web/frontend/app.js'])
-        self.assertIn('already patched', self.go(d)[1])
-        self.assertEqual(self.go(d, revert=True)[0], 0)
-        self.assertEqual(self.bytes(d), a)
-
-    def test_other_source_stops_and_writes_nothing(self):
-        d = self.tree()
-        with open(os.path.join(d, 'web/backend/main.py'), 'a') as f:
-            f.write('#\n')
-        a = self.bytes(d)
-        for kw in ({'check': True}, {}, {'web': True}, {'revert': True}):
-            code, out = self.go(d, **kw)
-            self.assertEqual(code, 1)
-            self.assertIn('DIFFERS', out)
-        self.assertEqual(self.bytes(d), a)
-        os.remove(os.path.join(d, 'klipper/extras/ace.py'))
-        self.assertEqual(self.go(d, check=True)[0], 1)
 
 
 if __name__ == '__main__':

@@ -54,7 +54,10 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 import acefw_auto
+import filament_library
 import preflight_core
+import spoolman_tags
+import tag_formats_store
 from i18n_path import resolve_i18n_dir
 
 MOONRAKER_URL = os.environ.get("MOONRAKER_URL", "http://127.0.0.1:7125")
@@ -323,6 +326,10 @@ def _int_or(v, default):
         return int(v)
     except (TypeError, ValueError):
         return default
+
+
+def _dict_or_none(v):
+    return v if isinstance(v, dict) and v else None
 
 
 def _tag_read_possible(a: dict, caps: dict | None = None) -> bool:
@@ -630,6 +637,7 @@ def _parse_state(status: dict) -> dict:
                     "color_rgb": None,
                     "uid":       "",
                     "tag_format": "",
+                    "tag_info":   None,
                     "ident_src": "",
                     "rfid_data": rfid_data,
                     "source":    "empty",
@@ -657,6 +665,9 @@ def _parse_state(status: dict) -> dict:
                         # OpenSpool/Anycubic tag showed none.
                         "uid":       (sd.get("uid") or ""),
                         "tag_format": (sd.get("tag_format") or ""),
+                        # What else the tag said (temperatures, weight, the
+                        # name of the format, ...), null without a decoded tag.
+                        "tag_info":  _dict_or_none(sd.get("tag_info")),
                         # 'spool': the card carries no identity, Klipper
                         # filled it from the bound spool (table data).
                         "ident_src": (sd.get("ident_src") or ""),
@@ -687,6 +698,9 @@ def _parse_state(status: dict) -> dict:
                         "uid":       (sd.get("uid") or ""),
                         # anycubic / openspool / mifare / unknown
                         "tag_format": (sd.get("tag_format") or ""),
+                        # What else the tag said (temperatures, weight, the
+                        # name of the format, ...), null without a decoded tag.
+                        "tag_info":  _dict_or_none(sd.get("tag_info")),
                         "ident_src": (sd.get("ident_src") or ""),
                         "tag_weight_g": sd.get("tag_weight_g") or 0,
                         "rfid_data": rfid_data,
@@ -960,6 +974,11 @@ def _parse_state(status: dict) -> dict:
         # [ace] tag_write_format - the picker's preselected write format.
         "tag_write_format": str(ace.get("tag_write_format") or "openspool"),
         "tag_write_uid_sku": bool(ace.get("tag_write_uid_sku", True)),
+        # Tag formats Klipper has loaded; older ace.py: zeros.
+        "tag_formats": {"count": 0, "user": 0, "errors": 0, "seq": 0,
+                        **(_dict_or_none(ace.get("tag_formats")) or {})},
+        # Rises when Klipper saved the raw data of another tag.
+        "tag_capture_seq": _int_or(ace.get("tag_capture_seq"), 0),
         # Running tag op {busy, kind} - drives the "writing..." bar.
         "tag_op": dict(ace.get("tag_op") or {}),
         # '{dia}_{volume_type}' per head (list, unset heads dropped) - the
@@ -3623,10 +3642,12 @@ def _gcode_kv(key: str, value) -> str:
     on every firmware tree (1.4.1..1.5.2, verified), so quote when needed.
     First strip the chars that break BEFORE quoting can help: #*; abort the
     extended_r arg match entirely (they never reach the quote handler), and
-    a "/' inside would close the quote early. None of these belong in a
-    filament label/vendor; # never survives to the table anyway."""
-    s = str(value)
-    for bad in ('#', '*', ';', '"', "'"):
+    a " inside would close the quote early. None of these belong in a
+    filament label/vendor; # never survives to the table anyway. The '
+    would do the same, but names have it ("Santa's"): it becomes the
+    typographic one."""
+    s = str(value).replace("'", "\u2019")
+    for bad in ('#', '*', ';', '"'):
         s = s.replace(bad, '')
     if ' ' in s or '\t' in s:
         return f'{key}="{s}"'
@@ -3647,13 +3668,19 @@ async def run_macro_batch(req: MacroBatchRequest) -> dict:
         lines.append(" ".join(parts))
     script = "\n".join(lines)
     _acefw_gcode_guard(script)
+    tag_change = _TagChange([(c.name, c.args) for c in req.commands])
+    await tag_change.start()
 
     async def _dispatch():
         try:
             await _mr_post("/printer/gcode/script", {"script": script},
                            timeout=None)
-        except Exception as e:
+            await tag_change.finish()
+        except BaseException as e:
             _trace.warning("macro-batch dispatch failed: %s", e)
+            await tag_change.failed()
+            if not isinstance(e, Exception):
+                raise
 
     asyncio.create_task(_dispatch())
     _trace.info("macro-batch: dispatched %d commands to Moonraker", len(lines))
@@ -3912,9 +3939,10 @@ async def import_spools(file: UploadFile = File(...),
 # ---------------------------------------------------------------- Spoolman
 # The printer owns the setting (ace.spoolman_url / _auto), this side owns the
 # HTTP: Klipper must never block on a network call. Only spools carrying a
-# spoolman_id take part - anything added locally stays local, because creating
-# a spool in Spoolman would mean guessing a filament (and vendor) record in a
-# collection the user curates.
+# spoolman_id take part - anything added locally stays local. A spool is
+# created in Spoolman only from the form the user filled in and confirmed
+# (spoolman_create), never from a tag read: that would mean guessing a
+# filament (and vendor) record in a collection the user curates.
 _spoolman_lock = asyncio.Lock()
 _spoolman_last: dict = {"ts": 0.0, "ok": None, "msg": "", "pulled": 0, "pushed": 0}
 # 2.405 mm2 (1.75mm filament) - only used to turn our mm into a gram estimate
@@ -4015,17 +4043,6 @@ def _spoolman_subtype_guess(name: str, material: str) -> str:
     rest = n[low.index(mlow) + len(m):].strip(" -_/")
     return rest[:32]
 
-def _spool_card_uids(sp: dict) -> list:
-    """Entries of the spool's `card_uids` extra field, uppercased - the
-    field SpoolLink maintains (comma-separated UID hex, JSON-string-
-    encoded). Mirrors paxx's own _parse_card_uids so both sides read the
-    field identically."""
-    raw = str((sp.get("extra") or {}).get("card_uids") or "").strip()
-    if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
-        raw = raw[1:-1]
-    return [_card_canon(u) for u in raw.split(",") if u.strip()]
-
-
 def _card_canon(s: str) -> str:
     """Canonical form for card_uids comparison: uppercase, ':' and spaces
     stripped. SpoolLink itself writes bare uppercase hex (no colons), but a
@@ -4041,7 +4058,8 @@ def _spool_local_uids(row: dict) -> list:
     out = []
     for code in str((row or {}).get("sku") or "").split(","):
         c = _card_canon(code.strip().lstrip("#"))
-        if not c or c.startswith("SM") or c.isdigit():
+        # Eight digits can also be a product number, 14 and 20 cannot.
+        if not c or c.startswith("SM") or (c.isdigit() and len(c) < 14):
             continue
         if len(c) not in (8, 14, 20):
             continue
@@ -4081,32 +4099,56 @@ async def _spoolman_ensure_card_field(client, base: str) -> bool:
         return False
 
 
-async def _spoolman_card_uids_push_one(client, base: str, smid: str,
-                                       sp: dict, uids: list) -> bool:
-    """Add the given card UIDs to one SM spool's card_uids extra (merge,
-    never drop what is there - SpoolLink's own entries stay). Sends the
-    full extra dict, same reasoning as the PA push. The other direction
-    (adopt by card_uids) is the tag sweep."""
-    have = _spool_card_uids(sp)
-    missing = [u for u in uids if u not in have]
-    if not missing:
-        return True
-    if not await _spoolman_ensure_card_field(client, base):
-        return False
-    extra = dict(sp.get("extra") or {})
-    extra[_SM_CARD_FIELD] = json.dumps(",".join(have + missing))
+# Which store of card UIDs is in use, see spoolman_tags.py. The version is
+# asked again after five minutes, an upgrade needs no restart of this service.
+_SM_INFO_TTL = 300.0
+_sm_info: dict = {"base": "", "ts": 0.0, "version": "", "store": ""}
+# Learned UIDs that Spoolman keeps on another spool: {uid: {...}}.
+_sm_tag_conflicts: dict = {}
+
+
+async def _spoollink_tag_store() -> str:
+    """The store SpoolLink on this printer reads ("" without SpoolLink). Links
+    written to the other one would not exist for the printer's own readers."""
     try:
-        r = await client.patch(f"{base}/api/v1/spool/{smid}",
-                               json={"extra": extra})
+        res = (await _mr_get("/server/config")).get("result") or {}
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return ""
+        raise
+    for part in ("config", "orig"):
+        sec = (res.get(part) or {}).get("spoollink")
+        if isinstance(sec, dict):
+            store = str(sec.get("tag_store") or "").strip().lower()
+            return (spoolman_tags.NATIVE if store == spoolman_tags.NATIVE
+                    else spoolman_tags.CARD_FIELD)
+    return ""
+
+
+async def _spoolman_info(client, base: str) -> dict:
+    """{version, store}; raises when Spoolman does not answer."""
+    now = time.monotonic()
+    if _sm_info["base"] != base or now - _sm_info["ts"] > _SM_INFO_TTL \
+            or not _sm_info["ts"]:
+        r = await client.get(f"{base}/api/v1/info")
         r.raise_for_status()
-        sp["extra"] = extra
-        _trace.info("spoolman: card_uids += %s on SM%s",
-                    ",".join(missing), smid)
-        return True
-    except httpx.HTTPError as e:
-        _trace.info("spoolman: card_uids push SM%s failed: %s", smid,
-                    str(e) or type(e).__name__)
-        return False
+        info = r.json()
+        version = str((info if isinstance(info, dict) else {})
+                      .get("version") or "")
+        store = spoolman_tags.CARD_FIELD
+        if spoolman_tags.has_native(version):
+            store = await _spoollink_tag_store() or spoolman_tags.NATIVE
+        _sm_info.update(base=base, ts=now, version=version, store=store,
+                        down=None)
+    return _sm_info
+
+
+async def _spoolman_store(client, base: str) -> spoolman_tags.Store:
+    info = await _spoolman_info(client, base)
+    return spoolman_tags.Store(
+        client, base, info["version"], info["store"],
+        lambda: _spoolman_collection(base),
+        lambda: _spoolman_ensure_card_field(client, base))
 
 
 # --- Spoolman PA sync ------------------------------------------------------
@@ -4141,7 +4183,7 @@ def _pa_norm(m) -> dict:
 
 def _spoolman_pa_extra(sp: dict) -> dict | None:
     """The SM spool's PA matrix, tolerantly decoded. Spoolman text extra
-    fields hold JSON-string-encoded values (see _spool_card_uids), so the
+    fields hold JSON-string-encoded values (see spoolman_tags.extra_text), so the
     raw value is usually '"{\\"0.4_standard\\": 0.222}"' - one loads yields
     the inner JSON string, a second the dict. Accepts a bare dict / bare
     JSON object too. None = no usable data."""
@@ -4211,6 +4253,13 @@ async def _spoolman_pa_push_one(client, base: str, smid: str, sp: dict,
         return False
 
 
+def _spoolman_colors(fil: dict) -> list:
+    """The colours of a Spoolman filament as upper-case RRGGBB."""
+    raw = fil.get("color_hex") or fil.get("multi_color_hexes") or ""
+    return [c.strip().lstrip("#").upper()[:6]
+            for c in str(raw).split(",") if c.strip()]
+
+
 def _spoolman_to_local(sp: dict, existing: dict | None,
                        tag_sku: str | None = None) -> dict:
     """One Spoolman spool -> our record. Spoolman leads for everything it
@@ -4219,16 +4268,14 @@ def _spoolman_to_local(sp: dict, existing: dict | None,
     import, which matches on spoolman_id)."""
     fil = sp.get("filament") or {}
     ven = fil.get("vendor") or {}
-    color = (fil.get("color_hex") or "")
-    if not color:
-        multi = fil.get("multi_color_hexes") or ""
-        color = str(multi).split(",")[0] if multi else ""
+    colors = _spoolman_colors(fil)
+    color = colors[0] if colors else ""
     _mat, _fam = _spoolman_material_split((fil.get("material") or "").strip())
     out = {
         "spoolman_id": str(sp.get("id", "")),
         "material": _mat,
         "vendor": (ven.get("name") or "").strip(),
-        "color": color.lstrip("#").upper()[:6],
+        "color": color,
         "label": (fil.get("name") or "").strip(),
         # Spoolman leads: its remaining weight is usually a scale reading,
         # ours an estimate from extruded length. Taking it means the local
@@ -4262,9 +4309,28 @@ def _spoolman_to_local(sp: dict, existing: dict | None,
         out["sku"] = tag_sku
     else:
         out["sku"] = _ex_sku or _gen
-    out["subtype"] = ((ex.get("subtype") or "").strip()
+    # The filament field `variant` (SpoolLink's, also written by our create)
+    # is the only place where Spoolman says it; without it our value stays,
+    # and a new row gets a guess from the name.
+    out["subtype"] = (spoolman_tags.extra_text(fil, spoolman_tags.VARIANT_FIELD)[:32]
+                      or (ex.get("subtype") or "").strip()
                       or _spoolman_subtype_guess(out["label"], out["material"])
                       or _fam)
+    # All colours of a multi-colour filament; `color` stays the first one.
+    if len(colors) > 1 or ex.get("colors"):
+        out["colors"] = colors if len(colors) > 1 else []
+        out["multi_color_direction"] = (
+            str(fil.get("multi_color_direction") or "")
+            if len(colors) > 1 else "")
+    # Temperatures and diameter are information for the page. Spoolman has
+    # one temperature each; a range the user or a tag gave us stays.
+    for keys, src in ((("min_temp", "max_temp"), "settings_extruder_temp"),
+                      (("bed_min_temp", "bed_max_temp"), "settings_bed_temp"),
+                      (("diameter_mm",), "diameter")):
+        val = fil.get(src)
+        if (isinstance(val, (int, float)) and val > 0
+                and not any(ex.get(k) for k in keys)):
+            out.update({k: val for k in keys})
     # PA seed: only a row with NO local matrix takes Spoolman's (adopt /
     # first refresh - the between-printers calibration handover). A local
     # matrix - even a deliberately emptied {} - wins and is pushed the
@@ -4275,6 +4341,61 @@ def _spoolman_to_local(sp: dict, existing: dict | None,
         if _pa:
             out["pa_matrix"] = _pa
     return out
+
+def _spoolman_note_conflicts(smid: str, uids: list, clashes: list) -> None:
+    """Remember the learned UIDs Spoolman has on another spool, for
+    /api/spoolman/status. Moving a tag is the user's decision."""
+    now = {e.uid: e for e in clashes}
+    for uid in uids:
+        e = now.get(uid)
+        if e is None:
+            _sm_tag_conflicts.pop(uid, None)
+            continue
+        if uid not in _sm_tag_conflicts:
+            _trace.info("spoolman: SM%s learned a tag, but: %s", smid, e)
+        _sm_tag_conflicts[uid] = {
+            "uid": uid, "spoolman_id": smid,
+            "holder_spool_id": e.spool_id, "holder_filament_id": e.filament_id}
+
+
+async def _spool_import(rows: list) -> None:
+    """Merge these rows into Klipper's spool table. Every call has its own
+    file: two at the same time would else import each other's rows."""
+    tmp = Path(f"/tmp/multiace_spoolman_{uuid.uuid4().hex}.json")
+    tmp.write_text(json.dumps({"spools": {
+        str(i): row for i, row in enumerate(rows)}}), encoding="utf-8")
+    os.chmod(tmp, 0o644)                # Klipper runs as another user
+    done = True
+    try:
+        await _mr_post("/printer/gcode/script",
+                       {"script": f"ACE_SPOOL_IMPORT PATH={tmp} MODE=merge"},
+                       timeout=_MR_SPOOL_GCODE_TIMEOUT)
+    except httpx.TimeoutException:
+        done = False                    # still queued, Klipper reads it later
+        raise
+    finally:
+        if done:
+            tmp.unlink(missing_ok=True)
+
+
+async def _spool_rows() -> dict:
+    """Klipper's spool table as it is now."""
+    return _parse_state(await _query_state_gated()).get("spools") or {}
+
+
+def _rows_to_import(entries: list, rows: dict) -> list:
+    """Updates of rows the table has, for ACE_SPOOL_IMPORT. The codes stay
+    out: they belong to Klipper, and one that was removed since the row was
+    read would come back. A row that left the table is not made again."""
+    now = {str(r.get("spoolman_id") or "").strip(): r for r in rows.values()}
+    out = []
+    for entry in entries:
+        row = now.get(entry["spoolman_id"])
+        if row is not None:
+            out.append({k: v for k, v in entry.items()
+                        if k != "sku" or not str(row.get("sku") or "")})
+    return out
+
 
 async def _spoolman_refresh_known(base: str, spools: dict,
                                   force: bool = False) -> tuple[int, str]:
@@ -4303,9 +4424,11 @@ async def _spoolman_refresh_known(base: str, spools: dict,
         # construction; used_mm/synced_mm are reset commands, not data).
         if ex is None:
             return True
-        for k in ("material", "vendor", "color", "label"):
+        for k in ("material", "vendor", "color", "label", "subtype"):
             if str(new_row.get(k) or "") != str(ex.get(k) or ""):
                 return True
+        if (new_row.get("colors") or []) != (ex.get("colors") or []):
+            return True
         try:
             nw, xw = new_row.get("weight_g"), ex.get("weight_g")
             if (nw is None) != (xw is None):
@@ -4327,7 +4450,7 @@ async def _spoolman_refresh_known(base: str, spools: dict,
             return True
         return False
 
-    out, n = {}, 0
+    out = []
     async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
         for key, smid in known:
             try:
@@ -4340,16 +4463,24 @@ async def _spoolman_refresh_known(base: str, spools: dict,
                 continue
             ex = (spools or {}).get(key)
             # Learned card UIDs (hand assignment, ace.py) go UP to
-            # Spoolman's card_uids so SpoolLink recognises the roll at
-            # its own readers too; merge, never drop.
+            # Spoolman (tag table or card_uids, whichever is in use) so
+            # SpoolLink recognises the roll at its own readers too; merge,
+            # never drop.
             try:
                 _luids = _spool_local_uids(ex or {})
+                store = await _spoolman_store(client, base) \
+                    if _luids else None
+                if store and store.missing(sp, _luids):
+                    # The table was read before the requests to Spoolman: a
+                    # code removed since then must not go up again.
+                    _luids = _spool_local_uids(
+                        (await _spool_rows()).get(key) or {})
                 if _luids:
-                    await _spoolman_card_uids_push_one(client, base, smid,
-                                                       sp, _luids)
+                    _spoolman_note_conflicts(
+                        smid, _luids, await store.add_missing(sp, _luids))
             except Exception as _e:
-                _trace.info("spoolman: card_uids push SM%s skipped: %s",
-                            smid, _e)
+                _trace.info("spoolman: tag push SM%s skipped: %s",
+                            smid, str(_e) or type(_e).__name__)
             # PA push lives in _spoolman_push (piggyback on every sync
             # moment incl. the periodic tick), NOT here - refresh only
             # SEEDS a matrix-less row via _spoolman_to_local.
@@ -4360,16 +4491,13 @@ async def _spoolman_refresh_known(base: str, spools: dict,
             # stop. A sync the user asked for must land exactly.
             if not force and not _row_changed(entry, ex):
                 continue
-            out[str(n)] = entry
-            n += 1
-    if not n:
+            out.append(entry)
+    if out:
+        out = _rows_to_import(out, await _spool_rows())
+    if not out:
         return 0, "no changes"
-    tmp = Path("/tmp/multiace_spoolman_pull.json")
-    tmp.write_text(json.dumps({"spools": out}), encoding="utf-8")
-    await _mr_post("/printer/gcode/script",
-                   {"script": f"ACE_SPOOL_IMPORT PATH={tmp} MODE=merge"},
-                   timeout=_MR_SPOOL_GCODE_TIMEOUT)
-    return n, ""
+    await _spool_import(out)
+    return len(out), ""
 
 # The search's working set: the full collection, briefly cached in RAM so
 # typing refines against one fetch instead of hammering Spoolman per
@@ -4397,12 +4525,8 @@ async def _spoolman_collection(base: str) -> list:
             r = await client.get(f"{base}/api/v1/spool")
             r.raise_for_status()
             rows = r.json()
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(502, "Spoolman at %s answered %s"
-                            % (base, e.response.status_code))
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
-        raise HTTPException(502, "Spoolman not reachable at %s (%s)"
-                            % (base, str(e) or type(e).__name__))
+        raise _spoolman_failed(e, base)
     if not isinstance(rows, list):
         raise HTTPException(502, "Spoolman returned no spool list")
     _spoolman_cache.update({"ts": now, "base": base, "rows": rows})
@@ -4420,7 +4544,8 @@ async def spoolman_search(q: str = "") -> dict:
     base = (state.get("spoolman_url") or "").strip().rstrip("/")
     if not base:
         raise HTTPException(400, "no Spoolman URL configured")
-    terms = [t for t in (q or "").lower().split() if t]
+    terms = [spoolman_tags.norm_uid(t).lower() or t
+             for t in (q or "").lower().split() if t]
     local_by_sm = {str(v.get("spoolman_id") or "").strip(): str(v.get("id") or k)
                    for k, v in (state.get("spools") or {}).items()
                    if str(v.get("spoolman_id") or "").strip()}
@@ -4433,13 +4558,11 @@ async def spoolman_search(q: str = "") -> dict:
         hay = " ".join([str(sp.get("id", "")),
                         fil.get("name") or "", fil.get("material") or "",
                         ven.get("name") or "", sp.get("location") or "",
-                        sp.get("lot_nr") or ""]).lower()
+                        sp.get("lot_nr") or ""]
+                       + spoolman_tags.all_uids(sp)).lower()
         if any(t not in hay for t in terms):
             continue
-        color = (fil.get("color_hex") or "")
-        if not color:
-            multi = fil.get("multi_color_hexes") or ""
-            color = str(multi).split(",")[0] if multi else ""
+        colors = _spoolman_colors(fil)
         try:
             weight = round(float(sp.get("remaining_weight")), 1)
         except (TypeError, ValueError):
@@ -4449,45 +4572,65 @@ async def spoolman_search(q: str = "") -> dict:
                     "name": (fil.get("name") or "").strip(),
                     "vendor": (ven.get("name") or "").strip(),
                     "material": (fil.get("material") or "").strip(),
-                    "color": color.lstrip("#")[:6],
+                    "subtype": spoolman_tags.extra_text(
+                        fil, spoolman_tags.VARIANT_FIELD),
+                    "color": colors[0] if colors else "",
+                    "colors": colors,
+                    "multi_color_direction":
+                        fil.get("multi_color_direction") or "",
+                    "tags": spoolman_tags.all_uids(sp),
                     "weight_g": weight,
                     "local_id": local_by_sm.get(smid)})
         if len(out) >= 50:
             break
     return {"rows": out}
 
-async def _spoolman_adopt_one(smid: str, tag_sku: str | None = None) -> str:
+async def _spoolman_adopt_one(smid: str, tag_sku: str | None = None,
+                              more: dict | None = None) -> str:
     """Fetch spool <smid> from Spoolman and merge-import it into the local
     table (a re-adopt updates in place and keeps local id/bindings/sku).
     Returns the local table id. Shared by the single-adopt endpoint and
     the tag sweep; `tag_sku` is the card_uid path's verbatim tag value
-    (see _spoolman_to_local for why it becomes the row sku)."""
+    (see _spoolman_to_local for why it becomes the row sku), `more` holds
+    record fields that Spoolman cannot store."""
     state = _parse_state(await _query_state_gated())
     base = (state.get("spoolman_url") or "").strip().rstrip("/")
     if not base:
         raise HTTPException(400, "no Spoolman URL configured")
-    async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
-        r = await client.get(f"{base}/api/v1/spool/{smid}")
-        if r.status_code == 404:
-            raise HTTPException(404, f"Spoolman has no spool {smid}")
-        r.raise_for_status()
-        sp = r.json()
-    existing = next((v for v in (state.get("spools") or {}).values()
+    try:
+        async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
+            r = await client.get(f"{base}/api/v1/spool/{smid}")
+            if r.status_code == 404:
+                raise HTTPException(404, f"Spoolman has no spool {smid}")
+            r.raise_for_status()
+            sp = r.json()
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
+        raise _spoolman_failed(e, base)
+
+    def mine(rows):
+        return next(((str(v.get("id") or k), v) for k, v in rows.items()
                      if str(v.get("spoolman_id") or "").strip() == smid),
-                    None)
+                    (None, None))
+    _, existing = mine(await _spool_rows())
     entry = _spoolman_to_local(sp, existing, tag_sku=tag_sku)
-    tmp = Path("/tmp/multiace_spoolman_adopt.json")
-    tmp.write_text(json.dumps({"spools": {"0": entry}}), encoding="utf-8")
-    await _mr_post("/printer/gcode/script",
-                   {"script": f"ACE_SPOOL_IMPORT PATH={tmp} MODE=merge"},
-                   timeout=_MR_SPOOL_GCODE_TIMEOUT)
-    state2 = _parse_state(await _query_state_gated())
-    lid = next((str(v.get("id") or k)
-                for k, v in (state2.get("spools") or {}).items()
-                if str(v.get("spoolman_id") or "").strip() == smid), None)
+    if existing is not None and entry["sku"] == existing.get("sku"):
+        del entry["sku"]
+    entry.update(more or {})
+    await _spool_import([entry])
+    lid, _ = mine(await _spool_rows())
     if lid is None:
-        raise HTTPException(502, "import did not surface the spool")
+        raise HTTPException(503, "The printer did not add the spool to its "
+                                 "table.")
     return lid
+
+
+def _printer_failed(e: Exception) -> str:
+    """What the printer said, for a text on the page."""
+    if isinstance(e, HTTPException):
+        return str(e.detail)
+    if isinstance(e, httpx.HTTPStatusError):
+        return _moonraker_error_text(e.response.text)
+    return str(e) or type(e).__name__
 
 @app.post("/api/spoolman/adopt")
 async def spoolman_adopt(payload: dict | None = None) -> dict:
@@ -4503,7 +4646,522 @@ async def spoolman_adopt(payload: dict | None = None) -> dict:
     _st = _parse_state(await _query_state_gated())
     if _st.get("spool_mode") == "local":
         raise HTTPException(400, "spool mode is local - adopt disabled")
-    return {"ok": True, "id": await _spoolman_adopt_one(smid)}
+    try:
+        return {"ok": True, "id": await _spoolman_adopt_one(smid)}
+    except httpx.HTTPError as e:        # Spoolman's errors are handled there
+        raise HTTPException(503, "The printer did not take the spool over: %s"
+                            % _printer_failed(e))
+
+
+@app.get("/api/spoolman/tag")
+async def spoolman_tag(uid: str) -> dict:
+    """The Spoolman spool that has this card number, {"spool_id": null}
+    without one. Also an archived spool still has its tags."""
+    base = (_parse_state(await _query_state_gated()).get("spoolman_url")
+            or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(400, "no Spoolman URL configured")
+    uid = spoolman_tags.norm_uid(uid)
+    if not uid:
+        raise HTTPException(400, "This is not a card number.")
+    _spoolman_cache["ts"] = 0.0
+    try:
+        async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
+            held = await (await _spoolman_store(client, base)).find(
+                uid, archived=True)
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
+        raise _spoolman_failed(e, base)
+    return {"spool_id": str(held[0]["id"]) if held else None,
+            "archived": bool(held and held[0].get("archived"))}
+
+class _SpoolmanCreate(BaseModel):
+    """The "Set up spool" form. Nothing is filled in for the user: an empty
+    value stays empty in Spoolman, except density and diameter, which it
+    requires (see spoolman_create)."""
+    brand: str | None = None
+    material: str
+    subtype: str | None = None
+    name: str | None = None
+    color: str | None = None
+    colors: list[str] | None = None
+    weight_g: float | None = None
+    remaining_g: float | None = None
+    density: float | None = None
+    diameter_mm: float | None = None
+    min_temp: float | None = None
+    max_temp: float | None = None
+    bed_min_temp: float | None = None
+    bed_max_temp: float | None = None
+    library_id: str | None = None
+    # The card of the slot when the window was opened, "" for none. With
+    # ace/slot it is refused when another roll is there by now.
+    uid: str | None = None
+    move: bool = False          # take the tag from the spool that has it
+    ace: int | None = None
+    slot: int | None = None
+
+
+_spoolman_create_lock = asyncio.Lock()
+_CREATE_RANGES = {
+    "weight_g": (1, 20000, "The weight of the filament"),
+    "remaining_g": (0, 20000, "The remaining weight"),
+    "density": (0.3, 12, "The density"),
+    "diameter_mm": (1, 3.5, "The diameter"),
+    "min_temp": (0, 500, "The nozzle temperature"),
+    "max_temp": (0, 500, "The nozzle temperature"),
+    "bed_min_temp": (0, 200, "The bed temperature"),
+    "bed_max_temp": (0, 200, "The bed temperature")}
+
+
+def _problem(status: int, code: str, text: str, **values) -> HTTPException:
+    """An error with a code: the page has a text for it in every language
+    (ui.tags.p_<code>)."""
+    return HTTPException(status, {
+        "problems": [text], "problem_codes": [
+            {"code": code, "values": {k: str(v) for k, v in values.items()}}]})
+
+
+def _create_clean(req: _SpoolmanCreate) -> dict:
+    """The form as checked values; HTTPException 400 with a readable text."""
+    out: dict = {}
+    for key, size, what in (("brand", 64, "The brand"),
+                            ("material", 24, "The material"),
+                            ("subtype", 32, "The sub-type"),
+                            ("name", 64, "The name")):
+        text = " ".join(str(getattr(req, key) or "").split())
+        if len(text) > size:
+            raise HTTPException(400, f"{what} is longer than {size} "
+                                     "characters.")
+        out[key] = text
+    if not out["material"]:
+        raise HTTPException(400, "Enter the material.")
+    colors = [c for c in (req.colors or []) if str(c or "").strip()]
+    if len(colors) < 2:
+        colors = [req.color or (colors[0] if colors else "")]
+    out["colors"] = []
+    for c in colors[:8]:
+        c = str(c).strip().lstrip("#").upper()
+        if not c:
+            continue
+        if not re.fullmatch(r"[0-9A-F]{6}(?:[0-9A-F]{2})?", c):
+            raise HTTPException(400, "A colour is written as six hex digits, "
+                                     "for example FF8000.")
+        out["colors"].append(c[:6])
+    for key, (low, high, what) in _CREATE_RANGES.items():
+        v = getattr(req, key)
+        # NaN fails the comparison too
+        if v is not None and not low <= v <= high:
+            raise HTTPException(400, f"{what} must be between {low} and "
+                                     f"{high}.")
+        out[key] = v
+    if (out["remaining_g"] is not None and out["weight_g"]
+            and out["remaining_g"] > out["weight_g"]):
+        raise HTTPException(400, "The remaining weight is larger than the "
+                                 "weight of a full roll.")
+    if out["remaining_g"] == 0 and not out["weight_g"]:
+        # Spoolman takes a remaining weight only next to a full one.
+        raise _problem(400, "full_weight", "Enter the weight of a full roll.")
+    for a, b in (("min_temp", "max_temp"), ("bed_min_temp", "bed_max_temp")):
+        if out[a] and out[b] and out[a] > out[b]:
+            out[a], out[b] = out[b], out[a]
+    out["uid"] = spoolman_tags.norm_uid(req.uid)
+    if req.uid and not out["uid"]:
+        raise HTTPException(400, "The tag code is not a card number (8 to 20 "
+                                 "hex digits).")
+    if (req.ace is None) != (req.slot is None):
+        raise HTTPException(400, "ace and slot belong together")
+    return out
+
+
+def _same_material(theirs: str, ours: str) -> bool:
+    """'PLA+' in Spoolman and our PLA with a sub-type are the same base."""
+    return (_spoolman_material_split(theirs)[0].casefold()
+            == _spoolman_material_split(ours)[0].casefold())
+
+
+def _create_filament_wish(form: dict, library_id: str | None) -> dict:
+    """What the Spoolman filament has to be. The library row counts as its
+    source (external_id) only while brand, material, name and colours are
+    still those of the row."""
+    row = None
+    try:
+        row = filament_library.get(library_id or "")
+        usual = filament_library.density_of(form["material"])
+    except (OSError, ValueError, EOFError):
+        usual = None
+    wish = {**form, "external_id": "", "spool_g": None, "direction": ""}
+    if row is not None:
+        if form["colors"] == row["colors"]:
+            wish["direction"] = row["direction"]
+        if (form["colors"] == row["colors"]
+                and all(form[k].casefold() == str(row[k]).casefold()
+                        for k in ("brand", "material", "name"))):
+            wish.update(external_id=row["id"], spool_g=row["spool_g"])
+            wish["density"] = form["density"] or row["density"]
+    # Spoolman refuses a filament without these two. The density is the
+    # median of SpoolmanDB for the material; this printer takes 1.75 mm only.
+    wish["density"] = wish["density"] or usual
+    if not wish["density"]:
+        # The code tells the page to ask for it.
+        raise _problem(400, "density", "Enter the density, there is no usual "
+                                       "value for this material.")
+    wish["diameter_mm"] = form["diameter_mm"] or 1.75
+
+    def middle(low, high):
+        vals = [v for v in (low, high) if v]
+        return round(sum(vals) / len(vals)) if vals else None
+    # Spoolman has one temperature, the range stays in our own record.
+    wish["extruder_temp"] = middle(form["min_temp"], form["max_temp"])
+    wish["bed_temp"] = middle(form["bed_min_temp"], form["bed_max_temp"])
+    return wish
+
+
+def _tag_taken(spool: dict) -> HTTPException:
+    if spool.get("archived"):
+        return _problem(409, "taken_archived", "This tag already belongs to "
+                        "the archived spool #%s in Spoolman." % spool["id"],
+                        id=spool["id"])
+    return _problem(409, "taken", "This tag already belongs to spool #%s in "
+                    "Spoolman." % spool["id"], id=spool["id"])
+
+
+def _tag_of_filament(e: spoolman_tags.TagConflict) -> HTTPException:
+    return _problem(409, "taken_filament", "In Spoolman this tag belongs to "
+                    "filament #%s, not to a spool. Remove it there first."
+                    % e.filament_id, id=e.filament_id)
+
+
+def _spoolman_failed(e: Exception, base: str) -> HTTPException:
+    """An httpx error as an answer for the page: 502 when there was no
+    answer, 422 with the reason when Spoolman refused. The page calls
+    Spoolman unreachable only for 502."""
+    resp = getattr(e, "response", None) \
+        if isinstance(e, httpx.HTTPStatusError) else None
+    if resp is None:
+        return HTTPException(502, "Spoolman not reachable at %s (%s)" % (
+            base, str(e) or type(e).__name__))
+    why = ""
+    try:
+        data = resp.json()
+        why = str(data.get("message") or data.get("detail") or "")[:300]
+    except (ValueError, AttributeError):
+        pass
+    return HTTPException(422, "Spoolman refused this (%s)%s" % (
+        resp.status_code, ": " + why if why else ""))
+
+
+@app.post("/api/spoolman/create")
+async def spoolman_create(req: _SpoolmanCreate) -> dict:
+    """Create a spool in Spoolman from the form the user confirmed, link its
+    tag, adopt it here and bind the slot. This is the only place that adds
+    something to the user's collection, and nothing calls it unattended.
+
+    Vendor and filament are reused when they exist. A tag that already
+    belongs to a spool, also an archived one, gives 409 with that spool
+    unless `move` is set, and without an answer from
+    Spoolman nothing is created. What fails after the spool exists is in
+    `warnings`: an error would invite a second try and a second spool."""
+    form = _create_clean(req)
+    uid = form["uid"]
+    state = _parse_state(await _query_state_gated())
+    base = (state.get("spoolman_url") or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(400, "no Spoolman URL configured")
+    if state.get("spool_mode") == "local":
+        raise HTTPException(400, "spool mode is local - nothing is created "
+                                 "in Spoolman")
+    slot = None
+    if req.ace is not None:
+        slot = next((s for a in state.get("aces") or []
+                     if a.get("idx") == req.ace
+                     for s in a.get("slots") or []
+                     if s.get("idx") == req.slot), None)
+        if slot is None:
+            raise HTTPException(400, "there is no such slot")
+        if req.uid is not None \
+                and spoolman_tags.norm_uid(slot.get("uid")) != uid:
+            raise _problem(409, "slot_changed", "The roll in this slot "
+                           "has changed. Open the window again.")
+    wish = _create_filament_wish(form, req.library_id)
+    warnings: list[str] = []
+    async with _spoolman_create_lock:
+        _spoolman_cache["ts"] = 0.0
+        try:
+            async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
+                store = await _spoolman_store(client, base)
+                if uid:
+                    held = await store.find(uid, archived=True)
+                    if held and not req.move:
+                        raise _tag_taken(held[0])
+                fid, fil_new = await store.filament_id(wish, _same_material)
+                smid = await store.new_spool(fid, form["weight_g"],
+                                             form["remaining_g"])
+                _trace.info("spoolman: created SM%s (%s filament %s)", smid,
+                            "new" if fil_new else "existing", fid)
+                if uid:
+                    fmt = str((slot or {}).get("tag_format") or "").lower()
+                    try:
+                        await store.link(
+                            smid, uid, move=req.move,
+                            fmt="" if fmt in ("unknown", "none") else fmt[:32])
+                    except Exception as e:
+                        warnings.append("The tag was not linked in Spoolman: "
+                                        "%s" % (str(e) or type(e).__name__))
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError) as e:
+            raise _spoolman_failed(e, base)
+        finally:
+            _spoolman_cache["ts"] = 0.0
+    lid, bound = None, False
+    more = {k: form[k] for k in ("min_temp", "max_temp", "bed_min_temp",
+                                 "bed_max_temp") if form[k]}
+    more["diameter_mm"] = wish["diameter_mm"]
+    if form["subtype"]:
+        more["subtype"] = form["subtype"]
+    try:
+        lid = await _spoolman_adopt_one(str(smid), tag_sku=uid or None,
+                                        more=more)
+        lines = []
+        if uid and req.move:            # off a spool of the printer's table
+            lines.append(f"ACE_SPOOL_TAG ID={lid} ADD={uid} MOVE=1")
+        if slot is not None:
+            lines.append(f"ACE_SPOOL_ASSIGN ACE={int(req.ace)} "
+                         f"SLOT={int(req.slot)} ID={lid}"
+                         + (f" UID={uid or 'NONE'}" if req.uid is not None
+                            else ""))
+        if lines:
+            await _mr_post("/printer/gcode/script",
+                           {"script": "\n".join(lines)},
+                           timeout=_MR_SPOOL_GCODE_TIMEOUT)
+            bound = slot is not None
+    except Exception as e:
+        warnings.append("The spool is in Spoolman, but the printer did not "
+                        "take it over: %s" % _printer_failed(e))
+    return {"spoolman_id": str(smid), "id": lid, "bound": bound,
+            "filament_created": fil_new, "warnings": warnings}
+
+
+# ---- ACE_SPOOL_TAG: the tag chips of the spool table. Klipper owns the local
+# table and never does HTTP, so the Spoolman side of the same click is here.
+
+def _spool_has_code(row: dict | None, code: str) -> bool:
+    want = _card_canon(code)
+    return any(_card_canon(c.strip().lstrip("#")) == want
+               for c in str((row or {}).get("sku") or "").split(","))
+
+
+def _roll_uids(spools: dict, code: str) -> tuple[list, bool]:
+    """(card numbers that go with this code, half): its own, and those of the
+    same Bambu Lab roll (two cards and a tray UID, `rolls` of the spool).
+    Klipper adds, moves and removes them together. `half` is set for such a
+    roll while only one of its two cards was read so far."""
+    out, half = [spoolman_tags.norm_uid(code)], False
+    for row in spools.values():
+        rolls = (row or {}).get("rolls")
+        for tray, cards in (rolls.items() if isinstance(rolls, dict) else ()):
+            cards = cards if isinstance(cards, list) else []
+            if _card_canon(code) in [_card_canon(c) for c in [tray] + cards]:
+                out += [spoolman_tags.norm_uid(c) for c in cards]
+                half = True
+    out = [u for u in dict.fromkeys(out) if u]
+    return out, half and len(out) < 2
+
+
+class _TagChange:
+    """The Spoolman side of the ACE_SPOOL_TAG commands in one request.
+
+      start()   before Klipper gets them. Taking a tag off a spool or moving
+                it goes to Spoolman first: if that fails nothing changes here
+                either, else the next read would undo it. HTTPException 409
+                for a tag another spool has (without MOVE=1), 502/422 when
+                Spoolman did not do it.
+      finish()  after Klipper took them; the results, one for each command.
+      failed()  Klipper did not: Spoolman gets its links back.
+
+    The Spoolman lock is held from start to end. A sync in between would send
+    the codes it read before the change up again."""
+
+    def __init__(self, commands):
+        self.todo = []
+        for name, args in commands:
+            a = {str(k).upper(): str(v).strip()
+                 for k, v in (args or {}).items()}
+            code = a.get("ADD") or a.get("REMOVE") or ""
+            # A product code is nothing Spoolman has as a tag.
+            is_tag = (name or "").strip().upper() == "ACE_SPOOL_TAG" and (
+                spoolman_tags.norm_uid(code)
+                or code.upper().startswith("TRAY-"))
+            self.todo.append((a, code) if is_tag else None)
+        self.done, self.locked = [], False
+
+    async def start(self) -> None:
+        if not any(self.todo):
+            return
+        await _spoolman_lock.acquire()
+        self.locked = True
+        try:
+            for item in self.todo:
+                self.done.append(await self._before(*item) if item else None)
+        except BaseException:
+            await self.failed()
+            raise
+
+    def _release(self) -> None:
+        if self.locked:
+            self.locked = False
+            _spoolman_lock.release()
+
+    async def finish(self) -> list:
+        try:
+            return [await self._after(ctx) for ctx in self.done]
+        finally:
+            self._release()
+
+    async def failed(self) -> None:
+        try:
+            for ctx in self.done:
+                await self._undo(ctx)
+        finally:
+            self._release()
+
+    async def _before(self, a: dict, code: str) -> dict | None:
+        state = _parse_state(await _query_state_gated())
+        base = (state.get("spoolman_url") or "").strip().rstrip("/")
+        if not base or state.get("spool_mode") == "local":
+            return None
+        spools = state.get("spools") or {}
+        uids, half = _roll_uids(spools, code)
+        smid = str((spools.get(a.get("ID", "")) or {})
+                   .get("spoolman_id") or "").strip()
+        add, move = bool(a.get("ADD")), a.get("MOVE") == "1"
+        if not uids or not (add or smid):
+            return None
+        # undo: (uid, the spool that had it, or None when none had it)
+        ctx = {"base": base, "id": a.get("ID", ""), "code": code,
+               "uids": uids, "smid": smid, "add": add, "undo": [],
+               "ready": move or not add, "moved": [], "left": []}
+        _spoolman_cache["ts"] = 0.0
+        try:
+            async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
+                store = await _spoolman_store(client, base)
+                if add and not move:
+                    for uid in uids:
+                        for sp in await store.find(uid, archived=True):
+                            if str(sp["id"]) != smid:
+                                raise _tag_taken(sp)
+                elif add:
+                    for uid in uids:
+                        await self._move(store, ctx, uid)
+                else:
+                    for uid in uids:
+                        if await store.unlink(smid, uid):
+                            ctx["undo"].append((uid, smid))
+                if half and ctx["ready"]:
+                    ctx["left"] = await self._other_side(
+                        store, spools, ctx["moved"] if add else [smid])
+        except (HTTPException, httpx.HTTPError, httpx.InvalidURL, ValueError,
+                spoolman_tags.TagConflict) as e:
+            if ctx["ready"]:
+                await self._undo(ctx, checked=True)
+            if isinstance(e, spoolman_tags.TagConflict):
+                raise _tag_taken({"id": e.spool_id}) \
+                    if e.filament_id is None else _tag_of_filament(e)
+            if isinstance(e, HTTPException) and e.status_code == 409:
+                raise
+            if ctx["ready"]:
+                raise e if isinstance(e, HTTPException) \
+                    else _spoolman_failed(e, base)
+            # Adding works without Spoolman, the next sync sends the tag up.
+        finally:
+            _spoolman_cache["ts"] = 0.0
+        return ctx
+
+    @staticmethod
+    async def _move(store, ctx: dict, uid: str) -> None:
+        """The tag goes to the spool of ctx, or, when that one is only in
+        the table of the printer, off every spool in Spoolman."""
+        held = [str(s["id"]) for s in await store.find(uid, archived=True)]
+        others = [h for h in held if h != ctx["smid"]]
+        for old in others or ([] if held else [None]):
+            ctx["undo"].append((uid, old))
+        if ctx["smid"]:
+            await store.link(ctx["smid"], uid, move=True)
+        else:
+            for old in others:
+                await store.unlink(old, uid)
+        ctx["moved"] += others
+
+    @staticmethod
+    async def _other_side(store, spools: dict, smids: list) -> list:
+        """Cards still on these spools in Spoolman that may be the other side
+        of a roll of which only one card is known: a 4-byte chip that is not
+        noted for another roll."""
+        noted = {_card_canon(c) for row in spools.values()
+                 for cards in ((row or {}).get("rolls") or {}).values()
+                 for c in cards}
+        out = []
+        for smid in dict.fromkeys(smids):
+            out += [u for u in spoolman_tags.all_uids(await store.spool(smid))
+                    if len(u) == 8 and u not in noted]
+        return out
+
+    async def _after(self, ctx: dict | None) -> dict | None:
+        """Never raises, the local change stands either way."""
+        if ctx is None:
+            return None
+        try:
+            row = (await _spool_rows()).get(ctx["id"])
+            if ctx["add"] and not _spool_has_code(row, ctx["code"]):
+                await self._undo(ctx, checked=True)
+                return {"ok": False,
+                        "error": "The printer did not add the tag."}
+            if not ctx["ready"] and ctx["smid"]:
+                async with httpx.AsyncClient(
+                        timeout=_SPOOLMAN_TIMEOUT) as client:
+                    store = await _spoolman_store(client, ctx["base"])
+                    for uid in ctx["uids"]:
+                        if _spool_has_code(row, uid):
+                            await store.link(ctx["smid"], uid)
+            for uid in ctx["uids"]:
+                _sm_tag_conflicts.pop(uid, None)
+            out = {"ok": True}
+            if ctx["add"]:
+                out["moved_from"] = list(dict.fromkeys(ctx["moved"]))
+            if ctx["left"]:
+                out["left"] = ctx["left"]
+            return out
+        except Exception as e:
+            _trace.info("spoolman: tag %s not synced: %s", ctx["code"],
+                        str(e) or type(e).__name__)
+            return {"ok": False, "error": str(
+                getattr(e, "detail", "") or e or type(e).__name__)[:300]}
+        finally:
+            _spoolman_cache["ts"] = 0.0
+
+    async def _undo(self, ctx: dict | None, checked=False) -> None:
+        """Give Spoolman its links back, unless Klipper has the change after
+        all (a timeout says nothing). `checked`: it does not."""
+        if ctx is None or not ctx["undo"]:
+            return
+        try:
+            if not checked and ctx["add"] == _spool_has_code(
+                    (await _spool_rows()).get(ctx["id"]), ctx["code"]):
+                return
+            async with httpx.AsyncClient(timeout=_SPOOLMAN_TIMEOUT) as client:
+                store = await _spoolman_store(client, ctx["base"])
+                while ctx["undo"]:
+                    uid, old = ctx["undo"][-1]
+                    _spoolman_cache["ts"] = 0.0
+                    if old:
+                        await store.link(old, uid, move=True)
+                    elif ctx["smid"]:
+                        await store.unlink(ctx["smid"], uid)
+                    ctx["undo"].pop()
+        except Exception as e:
+            _trace.warning("spoolman: tag %s could not be put back: %s",
+                           ctx["code"], str(e) or type(e).__name__)
+        finally:
+            _spoolman_cache["ts"] = 0.0
+
 
 # Tags the unattended sweep tried and Spoolman ANSWERED FOR NEGATIVELY,
 # {slot_key: sku}. Keyed by the TAG, so a different roll in the same slot is
@@ -4536,8 +5194,8 @@ async def _spoolman_sweep_tags(strict: bool = False) -> dict:
     occupied, still-unbound slot whose LAST tag read carries our own
     SM<id> scheme is adopted and bound in one sweep - the rolls stay in
     their slots, nothing needs re-inserting or hand-adopting.
-    A slot's card UID (8/14/20 hex) is tried first, against `card_uids`
-    only; its sku follows as the fallback.
+    A slot's card UID (8/14/20 hex) is tried first, against the tags of
+    Spoolman 0.27+ and `card_uids`; its sku follows as the fallback.
     Accepted tag forms (each with or without a leading '#'):
       SM<digits> / bare digits - lookup by Spoolman id (the tag-writer
         community's convention; the residual risk that a purely numeric
@@ -4567,7 +5225,6 @@ async def _spoolman_sweep_tags(strict: bool = False) -> dict:
         return {"ok": True, "adopted": 0, "errors": []}
     binding = state.get("spool_binding") or {}
     adopted, errs = 0, []
-    coll = None   # collection, fetched lazily on the first non-SM code
     # Work items: (key, raw code, assign script template, bare_digits_are_id,
     # is_uid). Slots and heads resolve through ONE loop so the two paths
     # cannot drift; only the code SOURCE and the assign target differ.
@@ -4585,7 +5242,8 @@ async def _spoolman_sweep_tags(strict: bool = False) -> dict:
             uid = _card_canon(str(sl.get("uid") or "").strip().lstrip("#"))
             sku = str(sl.get("sku") or "").strip()
             if uid:
-                items.append((key, uid, tpl, False, True))
+                # UID: refused when another roll is there by then
+                items.append((key, uid, f"{tpl} UID={uid}", False, True))
             if sku and _card_canon(sku.lstrip("#")) != uid:
                 items.append((key, sku, tpl, True, False))
     # Head loop (feeder/manual): Klipper fills head_tag_seen only for
@@ -4631,62 +5289,59 @@ async def _spoolman_sweep_tags(strict: bool = False) -> dict:
             # the log for nothing; a different tag in the slot, a
             # restart or the manual sweep tries again.
             continue
-        tag_sku = None
-        if m:
-            smid_s = m.group(1)
-        else:
-            uid = _card_canon(sku_raw.lstrip("#"))
+        # One at a time with the syncs and with ACE_SPOOL_TAG: a tag that is
+        # being removed right now must not be adopted from an old answer.
+        async with _spoolman_lock:
+            tag_sku = None
+            if m:
+                smid_s = m.group(1)
+            else:
+                uid = _card_canon(sku_raw.lstrip("#"))
+                try:
+                    async with httpx.AsyncClient(
+                            timeout=_SPOOLMAN_TIMEOUT) as client:
+                        store = await _spoolman_store(client, base)
+                        hits = await store.find(uid)
+                except Exception as e:
+                    # Transient - says nothing about the spool.
+                    errs.append(f"{key}: {_printer_failed(e)}")
+                    continue
+                if not hits:
+                    # NOT definitive: the user may link the UID to a spool any
+                    # time. A retry costs one small request per tick with
+                    # Spoolman 0.27+, the rest runs against the 10s-cached
+                    # collection - and no log line either (the
+                    # Klipper-side 'matches no table entry' already said
+                    # what there is to say).
+                    continue
+                if len(hits) > 1:
+                    ids = ", ".join(f"#{sp.get('id')}" for sp in hits)
+                    _sweep_tried[tkey] = sku
+                    errs.append(f"{key}: card UID {uid} on multiple "
+                                f"spools: {ids} - fix in Spoolman")
+                    continue
+                smid_s = str(hits[0].get("id", ""))
+                tag_sku = sku_raw
             try:
-                if coll is None:
-                    coll = await _spoolman_collection(base)
+                lid = await _spoolman_adopt_one(smid_s, tag_sku=tag_sku)
+                await _mr_post("/printer/gcode/script", {
+                    "script": script_tpl.format(lid=lid)},
+                    timeout=_MR_SPOOL_GCODE_TIMEOUT)
+                adopted += 1
+                done.add(key)
+                _sweep_tried.pop(tkey, None)
+                _trace.info("spoolman tag adopt: %s -> SM%s (local #%s%s)",
+                            key, smid_s, lid,
+                            " via tag" if tag_sku else "")
             except Exception as e:
-                # Transient - says nothing about the spool.
-                errs.append(f"{key}: {str(e) or type(e).__name__}")
-                continue
-            hits = [sp for sp in coll
-                    if isinstance(sp, dict) and not sp.get("archived")
-                    and uid in _spool_card_uids(sp)]
-            if not hits:
-                # NOT definitive: the user may add the UID to a spool's
-                # card_uids any time. The compare runs against the
-                # 10s-cached collection, so retrying every tick costs
-                # no per-slot HTTP - and no log line either (the
-                # Klipper-side 'matches no table entry' already said
-                # what there is to say).
-                continue
-            if len(hits) > 1:
-                ids = ", ".join(f"#{sp.get('id')}" for sp in hits)
-                _sweep_tried[tkey] = sku
-                errs.append(f"{key}: card UID {uid} on multiple "
-                            f"spools: {ids} - fix in Spoolman")
-                continue
-            smid_s = str(hits[0].get("id", ""))
-            tag_sku = sku_raw
-        _sweep_tried[tkey] = sku
-        try:
-            lid = await _spoolman_adopt_one(smid_s, tag_sku=tag_sku)
-            await _mr_post("/printer/gcode/script", {
-                "script": script_tpl.format(lid=lid)},
-                timeout=_MR_SPOOL_GCODE_TIMEOUT)
-            adopted += 1
-            done.add(key)
-            _sweep_tried.pop(tkey, None)
-            _trace.info("spoolman tag adopt: %s -> SM%s (local #%s%s)",
-                        key, smid_s, lid,
-                        " via card_uid" if tag_sku else "")
-        except HTTPException as e:
-            # Spoolman answered definitively (404 = no such spool) - the
-            # one case worth remembering.
-            errs.append(f"{key}: {e.detail}")
-        except Exception as e:
-            # Timeout / connection / anything else: says nothing about
-            # the spool, so let the next tick try again.
-            _sweep_tried.pop(tkey, None)
-            # str(httpx.ReadTimeout()) is EMPTY - the bare "0_1: " it
-            # logged cost a round of guessing. Name the class instead.
-            # str(e), not `e or ...`: an exception object is TRUTHY even
-            # with no args, so the or-form would still format to "".
-            errs.append(f"{key}: {str(e) or type(e).__name__}")
+                # Only "no such spool" is an answer worth remembering. A
+                # timeout, an error of Spoolman or a refusal of the printer
+                # says nothing about the spool: the next tick tries again.
+                if isinstance(e, HTTPException) and e.status_code == 404:
+                    _sweep_tried[tkey] = sku
+                else:
+                    _sweep_tried.pop(tkey, None)
+                errs.append(f"{key}: {_printer_failed(e)}")
     return {"ok": not errs, "adopted": adopted, "errors": errs}
 
 # Event-driven sweep trigger: on insert, not on the next poll tick. Klipper announces an unmatched tag read on the
@@ -4699,8 +5354,10 @@ async def _spoolman_sweep_tags(strict: bool = False) -> dict:
 # rare, and the poll picks it up).
 _SPOOL_UNMATCHED_RE = re.compile(
     r"\[spool\] tag .+ matches no table entry")
-# ace.py's hand-assignment learn line (log_always) - push the UID up now.
-_SPOOL_LEARNED_RE = re.compile(r"spool #\d+: learned card UID")
+# ace_spool.py's learn lines (log_always) - push the UID up now.
+# The second wording: a spool without any code took the one read at its slot.
+_SPOOL_LEARNED_RE = re.compile(
+    r"spool #\d+: learned (?:card UID|tag code)")
 _sweep_kick_task: "asyncio.Task | None" = None
 _card_kick_task: "asyncio.Task | None" = None
 
@@ -5816,7 +6473,39 @@ async def _spoolman_sync(pull: bool = True, push: bool = True) -> dict:
 
 @app.get("/api/spoolman/status")
 async def spoolman_status() -> dict:
-    return dict(_spoolman_last)
+    """The last sync, plus the version of Spoolman and where it keeps card
+    UIDs: `tag_store` "native", "card_uids", or "" while nothing is known
+    (no address, or no answer so far)."""
+    out = {**_spoolman_last, "version": "", "tag_store": "",
+           "tag_conflicts": []}
+    base = ""
+    try:
+        state = _parse_state(await _query_state_gated())
+        # Only what is still so: a spool can have left the table, or lost
+        # the code, since the last sync.
+        rows = [(sid, r) for sid, r in (state.get("spools") or {}).items()]
+        out["tag_conflicts"] = [
+            {**c, "id": sid} for c in _sm_tag_conflicts.values()
+            for sid, r in rows
+            if str(r.get("spoolman_id") or "").strip() == c["spoolman_id"]
+            and _spool_has_code(r, c["uid"])]
+        base = (state.get("spoolman_url") or "").strip().rstrip("/")
+        if base:
+            down = _sm_info.get("down") or ("", 0.0)
+            try:
+                # A server that is off is asked again after 30 s, not at
+                # every call of this endpoint.
+                if down[0] != base or time.monotonic() - down[1] > 30.0:
+                    async with httpx.AsyncClient(timeout=4.0) as client:
+                        await _spoolman_info(client, base)
+            finally:
+                # Without an answer the last known values still hold.
+                if _sm_info["base"] == base:
+                    out.update(version=_sm_info["version"],
+                               tag_store=_sm_info["store"])
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        _sm_info["down"] = (base, time.monotonic()) if base else None
+    return out
 
 @app.get("/api/spoolman/ping")
 async def spoolman_ping() -> dict:
@@ -5853,6 +6542,8 @@ async def run_macro(req: MacroRequest) -> dict:
             parts.append(_gcode_kv(k, v))
     script = " ".join(parts)
     _acefw_gcode_guard(script)
+    tag_change = _TagChange([(req.name, req.args)])
+    await tag_change.start()
     try:
         # Moonraker's /printer/gcode/script blocks until Klipper finishes
         # the gcode. Returns immediately on completion regardless of
@@ -5865,6 +6556,7 @@ async def run_macro(req: MacroRequest) -> dict:
         result = await _mr_post("/printer/gcode/script",
                                 {"script": script}, timeout=1800.0)
     except httpx.HTTPStatusError as e:
+        await tag_change.failed()
         print('[/api/macro] HTTPStatusError on %r: %d %s'
               % (script, e.response.status_code,
                  (e.response.text or '').strip()[:300]),
@@ -5874,12 +6566,20 @@ async def run_macro(req: MacroRequest) -> dict:
             detail=e.response.text,
         )
     except httpx.HTTPError as e:
+        await tag_change.failed()
         print('[/api/macro] HTTPError on %r: %s: %s'
               % (script, type(e).__name__, str(e) or '(no message)'),
               file=sys.stderr, flush=True)
         raise HTTPException(status_code=502,
             detail='moonraker: %s' % (str(e) or type(e).__name__))
-    return {"script": script, "result": result}
+    except BaseException:
+        await tag_change.failed()
+        raise
+    out = {"script": script, "result": result}
+    synced = next((r for r in await tag_change.finish() if r), None)
+    if synced is not None:
+        out["spoolman"] = synced
+    return out
 
 def _raw_calibration(status: dict) -> dict:
     ace = status.get('ace', {}) or {}
@@ -7565,8 +8265,8 @@ async def _moonraker_log_listener() -> None:
                         _sweep_kick()
                     if (isinstance(text, str)
                             and _SPOOL_LEARNED_RE.search(text)):
-                        # A hand assignment just learned a card UID -
-                        # write it into Spoolman's card_uids now.
+                        # A spool just learned a tag code - link it in
+                        # Spoolman now.
                         _card_kick()
                     rec = _record_notification(text)
                     if rec is not None:
@@ -8096,6 +8796,157 @@ def _with_extra_brands(db: dict) -> dict:
             low = {str(x).strip().lower() for x in have}
             have.extend(s for s in subs if s.strip().lower() not in low)
     return out
+
+
+# --- Tag formats, raw tag data, filament library -------------------------
+TAG_FORMAT_DIR = os.environ.get(
+    "MULTIACE_USER_TAG_FORMATS",
+    os.path.join(_CFG_EXT_DIR, "multiace", "tag_formats"))
+TAG_CAPTURE_FILE = os.environ.get(
+    "MULTIACE_TAG_CAPTURES",
+    os.path.join(_CFG_DIR, "persistent", "multiace_tag_captures.json"))
+_HERE = Path(__file__).resolve()
+# The file Klipper runs comes first; the others are a packaged install and
+# the source tree.
+_tag_store = tag_formats_store.Store(
+    [os.environ.get("MULTIACE_TAG_DECODER", "").strip()]
+    + ([os.path.join(os.environ["MULTIACE_APP_DIR"].strip(), "klipper",
+                     "extras", "ace_tag_formats.py")]
+       if os.environ.get("MULTIACE_APP_DIR", "").strip() else [])
+    + _user_paths("klipper/klippy/extras/ace_tag_formats.py")
+    + ["/home/printer_data/klipper/klippy/extras/ace_tag_formats.py",
+       "/usr/share/klipper/klippy/extras/ace_tag_formats.py",
+       str(_HERE.parent / "ace_tag_formats.py"),
+       str(_HERE.parents[2] / "klipper" / "extras" / "ace_tag_formats.py")],
+    TAG_FORMAT_DIR, TAG_CAPTURE_FILE)
+_TAG_BODY_MAX = 64 * 1024
+_tag_reload_task: "asyncio.Task | None" = None
+
+
+async def _tag_call(fn, *args):
+    """One call of the format store in a thread, its errors as answers."""
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except tag_formats_store.DecoderMissing as e:
+        raise HTTPException(503, str(e))
+    except tag_formats_store.Refused as e:
+        raise HTTPException(e.status, e.detail())
+    except OSError as e:
+        raise HTTPException(500, {"problems": [
+            "The file could not be written: %s" % (e.strerror or e)]})
+
+
+async def _small_json(request: Request) -> dict:
+    """The JSON object of a request, read no further than _TAG_BODY_MAX."""
+    data = b""
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > _TAG_BODY_MAX:
+            raise HTTPException(413, {"problems": [
+                "The data is too large (at most 64 KB)."]})
+    try:
+        body = json.loads(data.decode("utf-8-sig"))
+    except (ValueError, RecursionError) as e:
+        raise HTTPException(400, {"problems": ["Not valid JSON: %s" % e]})
+    if not isinstance(body, dict):
+        raise HTTPException(400, {"problems": ["A JSON object is expected."]})
+    return body
+
+
+async def _tag_formats_reload() -> bool:
+    """Klipper reads the files again. True when it answered within five
+    seconds; a busy printer does it later, the request keeps waiting there."""
+    async def run():
+        try:
+            await _mr_post("/printer/gcode/script",
+                           {"script": "ACE_TAG_FORMATS_RELOAD"},
+                           timeout=_MR_SPOOL_GCODE_TIMEOUT)
+            return True
+        except httpx.HTTPError as e:
+            _trace.info("tag formats: reload failed: %s",
+                        str(e) or type(e).__name__)
+            return False
+    global _tag_reload_task
+    _tag_reload_task = asyncio.create_task(run())
+    try:
+        return await asyncio.wait_for(asyncio.shield(_tag_reload_task), 5.0)
+    except asyncio.TimeoutError:
+        return False
+
+
+@app.get("/api/tag-formats")
+async def tag_formats_list() -> dict:
+    """Every tag format file with its state, and the slots with saved tag
+    data to test against ("ace:slot", 0-based), sorted, and the one to offer
+    first."""
+    order = await _tag_call(_tag_store.capture_order)
+    return {"formats": await _tag_call(_tag_store.list),
+            "capture_slots": sorted(
+                order, key=lambda k: [int(x) for x in k.split(":")]),
+            "capture_first": order[0] if order else ""}
+
+
+@app.post("/api/tag-formats")
+async def tag_formats_save(request: Request) -> dict:
+    """Store a format of the user. 409 when one of the user's own has this
+    id, unless `replace` is true."""
+    body = await _small_json(request)
+    fid = await _tag_call(_tag_store.save, body.get("format"),
+                          body.get("replace") is True)
+    return {"id": fid, "reloaded": await _tag_formats_reload()}
+
+
+@app.post("/api/tag-formats/test")
+async def tag_formats_test(request: Request) -> dict:
+    """Decode saved or pasted tag data with one unsaved format, or with all
+    formats in use. Changes nothing and does not involve the printer."""
+    body = await _small_json(request)
+    fmt, data, capture = (body.get(k) for k in ("format", "hex", "capture"))
+    if not data and not capture:
+        raise HTTPException(400, {"problems": [
+            "Choose a slot or paste the data of a tag."]})
+    return await _tag_call(_tag_store.test, fmt, data or None, capture)
+
+
+@app.get("/api/tag-formats/{fid}")
+async def tag_formats_get(fid: str) -> dict:
+    return await _tag_call(_tag_store.get, fid)
+
+
+@app.put("/api/tag-formats/{fid}")
+async def tag_formats_switch(fid: str, request: Request) -> dict:
+    enabled = (await _small_json(request)).get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(400, {"problems": ["enabled must be true or "
+                                               "false"]})
+    await _tag_call(_tag_store.switch, fid, enabled)
+    return {"id": fid, "enabled": enabled,
+            "reloaded": await _tag_formats_reload()}
+
+
+@app.delete("/api/tag-formats/{fid}")
+async def tag_formats_delete(fid: str) -> dict:
+    await _tag_call(_tag_store.delete, fid)
+    return {"id": fid, "reloaded": await _tag_formats_reload()}
+
+
+@app.get("/api/tags/capture")
+async def tag_capture(ace: int, slot: int) -> dict:
+    """The raw data of the last tag read in this slot (0-based numbers)."""
+    cap = (await _tag_call(_tag_store.captures)).get(f"{ace}:{slot}")
+    if cap is None:
+        raise HTTPException(404, "There is no saved tag data for this slot.")
+    return cap
+
+
+@app.get("/api/filament-library")
+def filament_library_search(q: str = "", limit: int = 30) -> dict:
+    """Search in the shipped filament library (SpoolmanDB, MIT)."""
+    try:
+        return filament_library.search(q, limit)
+    except (OSError, ValueError, EOFError) as e:
+        raise HTTPException(503, "The filament library cannot be read: %s"
+                            % (str(e) or type(e).__name__))
 
 
 @app.get("/api/materials")
