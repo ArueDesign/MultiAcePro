@@ -1,6 +1,6 @@
 // Records loading, unloading and tool changes of the live picture, from dev/mock.py, frame by frame:
 //   node dev/pictures/teaser.mjs <output folder> <scene> [first second] [last second] [frames per second]
-// scene: one (one ACE unit loads and unloads), four (four units, tool changes while printing) or end (the last card)
+// scene: read (four Bambu Lab spools are put in and read), one (one ACE unit loads and unloads), four (four units, tool changes while printing) or end (the last card)
 // The pictures are 1080 x 1350; put them together with ffmpeg.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -9,19 +9,22 @@ const [out = 'teaser', scene = 'one', from = 0, to = 1e9, rate = 30] = process.a
 const FPS = +rate;
 mkdirSync(out, { recursive: true });
 
-// steps: [second, what happens]; heads: e empty, l loading, f full, u unloading
+// steps: [second, what happens]; heads: e empty, l loading, f full, u unloading; slots: e empty, r tag is being read, f read
 // view: [second, scale, middle of the picture from the left (0 to 1), its top edge in the film]; text: [from, to, title, line below]
-const COLORS = ['#f2b705', '#2f7de1', '#2fae4e', '#e0452f'];   // easy to follow in a small film
+const SPOOLS = [['PLA', 'Basic', '#f2b705'], ['PLA', 'Matte', '#2f7de1'], ['PLA', 'Glow', '#7fe08d'], ['PETG', 'HF', '#e0452f']];
 const NAME = 'MultiAce Pro for the Snapmaker U1';
 const SCENES = {
-  one: { query: 'n=1', end: 20.4, view: [[0, 1.36, .5, 214], [.9, 1.36, .5, 214], [2.7, 2.22, .5, 214]],
-    steps: [[0, { heads: 'eeee' }], [.8, { heads: 'leee' }], [6, { heads: 'feee' }], [6.5, { heads: 'flee' }], [11.7, { heads: 'ffee' }], [12.8, { heads: 'ufee' }], [18.9, { heads: 'efee' }]],
-    text: [[0, .9, 'MultiAce Pro', 'Live picture of the Snapmaker U1 and the ACE 2 Pro'], [.9, 6.4, 'Loading toolhead 1', NAME], [6.4, 12.4, 'Loading toolhead 2', NAME], [12.4, 99, 'Unloading toolhead 1', NAME]] },
+  read: { query: 'n=1', end: 11.4, list: true, view: [[0, 2.5, .5, 212]],
+    steps: [[0, { heads: 'eeee', slots: 'eeee' }], ...[0, 1, 2, 3].flatMap(i => [[1.3 + i * 2, { heads: 'eeee', slots: 'f'.repeat(i) + 'r' + 'e'.repeat(3 - i) }], [2.6 + i * 2, { heads: 'eeee', slots: 'f'.repeat(i + 1) + 'e'.repeat(3 - i) }]])],
+    text: [[0, 1.3, 'It reads Bambu Lab spools', 'Anycubic ACE 2 Pro on the Snapmaker U1'], [1.3, 8.8, 'It reads Bambu Lab spools', 'About 30 seconds per spool, shown faster here'], [8.8, 99, 'It reads Bambu Lab spools', 'Material, type, colour and brand fill in by themselves']] },
+  one: { query: 'n=1', end: 14, view: [[0, 2.22, .5, 214]],
+    steps: [[0, { heads: 'eeee' }], [.5, { heads: 'leee' }], [5.7, { heads: 'feee' }], [6.9, { heads: 'ueee' }], [13, { heads: 'eeee' }]],
+    text: [[0, 6.5, 'Loading, shown live', NAME], [6.5, 99, 'Unloading, shown live', NAME]] },
   four: { query: 'n=4&print=1', end: 10.6, view: [[0, 1.6, .5, 200]], text: [[0, 99, 'Up to four ACE units', 'Tool changes during a print']],
     steps: [[0, { active: 0 }], [1.6, { active: 1 }], [4.6, { active: 2 }], [7.6, { active: 3 }]] },
   end: { query: 'n=1', end: .1, view: [[0, 0, .5, 3000]], steps: [[0, { heads: 'eeee' }]], text: [], card: true },
 };
-const { query, end, steps, view, text, card } = SCENES[scene];
+const { query, end, steps, view, text, card, list } = SCENES[scene];
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1350 }, deviceScaleFactor: 1 });
@@ -29,16 +32,21 @@ await context.addInitScript(() => {
   for (const [k, v] of Object.entries({ look: '3', tab: 'dashboard', uiTheme: 'dark', support: '*' })) localStorage.setItem('multiace.' + k, v);
 });
 const page = await context.newPage();
-page.on('pageerror', e => console.log('page error:', e.message));
+page.on('pageerror', e => { console.error('page error:', e.message); process.exit(1); });
 let now = steps[0][1], change = () => {};
 const dress = o => {
   if ('active' in now) {
     const h = (o.toolheads || [])[now.active]; o.active_head = now.active; if (h) o.active_device = h.ace;
     for (const a of o.aces || []) a.feed_assist = h && a.idx === h.ace ? h.slot : -1;
   }
-  if (now.heads) for (const a of o.aces || []) a.slots.forEach((x, i) => { x.color = COLORS[i]; });
+  if (now.heads) for (const a of o.aces || []) a.slots.forEach((x, i) => {
+    const s = (now.slots || 'ffff')[i], [material, subtype, color] = SPOOLS[i];
+    Object.assign(x, s === 'f' ? { material, subtype, color, brand: 'Bambu Lab', source: 'rfid', rfid: 2 }
+      : { material: '', subtype: '', color: '', brand: '', source: '', rfid: 0, state: s === 'e' ? 'empty' : 'unknown', raw: s === 'e' ? 0 : 1 });
+  });
+  if (now.slots) o.tag_op = { ...o.tag_op, busy: now.slots.includes('r'), kind: 'insert' };
   if (now.heads) for (const t of o.toolheads || []) {
-    t.color = COLORS[t.idx];
+    [t.material, t.subtype, t.color] = SPOOLS[t.idx];
     const s = now.heads[t.idx];
     if (s === 'e') Object.assign(t, { ace: null, slot: null, head_source_known: false, filament_detected: false, filament_at_extruder: false, channel_state: 'unload_finish', color: '', material: '', subtype: '', brand: '' });
     if (s === 'l') Object.assign(t, { channel_state: 'load_feeding', head_source_known: false, filament_at_extruder: false });
@@ -59,13 +67,20 @@ await page.addStyleTag({ content: `#film { position: fixed; z-index: 99999; left
   #film .cap { position: absolute; left: 0; right: 0; top: 0; padding: 58px 64px 0; } #film h1 { margin: 0; font-size: 66px; font-weight: 650; line-height: 1.08; letter-spacing: -.02em; color: inherit; } #film p { margin: 12px 0 0; font-size: 31px; line-height: 1.35; color: #c3c5c1; }
   #film .card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 84px; background: #1c1d1e; } #film .card img { width: 132px; height: 132px; margin: 0 0 46px -14px; } #film .card h1 { font-size: 112px; } #film .card h2 { margin: 20px 0 0; font-size: 60px; font-weight: 600; color: #ffb428; }
   #film .card p { font-size: 38px; margin-top: 44px; } #film .card p + p { margin-top: 18px; } #film .card small { position: absolute; left: 84px; right: 84px; bottom: 72px; font-size: 27px; line-height: 1.45; color: #a5a7a3; }
+  #film .list { position: absolute; left: 0; right: 0; top: 768px; bottom: 0; background: linear-gradient(#0000, #232526 34px); } html[data-theme="new"] #film .list > div { display: block; min-height: 0; padding: 0; margin: 0; position: absolute; left: 64px; top: 50px; width: 476px; transform: scale(2); transform-origin: 0 0; border-radius: 10px; overflow: hidden; background: var(--card); }
+  #film .list .slot-row { display: block; } #film .list .slot-btns { display: none !important; } html[data-theme="new"] #film .list button.slot { height: 61px !important; min-height: 0 !important; padding: 0 !important; grid-template-rows: minmax(0, 1fr) 20px 17px minmax(0, 1fr) !important; } html[data-theme="new"] #film .list .slot-cell { height: 62px; min-height: 0; } #film .list .slot-cell:first-child { border-top: 0 !important; }
+  .tag-op-bar { z-index: 100001 !important; position: fixed !important; inset: 752px 330px auto auto !important; left: 330px !important; width: 420px !important; margin: 0 !important; transform: none !important; font-size: 25px !important; }
   .toast, .ma-toast { display: none !important; }` });
-await page.evaluate(card => {
+await page.evaluate(([card, list]) => {
   const film = document.createElement('div'); film.id = 'film'; film.className = 'ma-stage';
   film.innerHTML = '<div class="cam"></div><div class="cap"><h1></h1><p></p></div>'; document.body.append(film);
   film.firstChild.append(document.querySelector('.ma-stage-view'));
-  if (card) film.insertAdjacentHTML('beforeend', '<div class="card"><img src="icon.svg" alt=""><h1>MultiAce Pro</h1><h2>Coming soon</h2><p>For the Snapmaker U1 with Anycubic ACE units</p><p>Free and open source, built on multiACE by decay71</p><small>Independent project, not made by Snapmaker or Anycubic. Recorded in the app with example spools.</small></div>');
-}, card);
+  if (list) {
+    film.insertAdjacentHTML('beforeend', '<div class="list"><div class="ma-dash"></div></div>');
+    film.querySelector('.list > div').append(document.querySelector('.ace-card .slot-row'));
+  }
+  if (card) film.insertAdjacentHTML('beforeend', '<div class="card"><img src="icon.svg" alt=""><h1>MultiAce Pro</h1><h2>Coming soon</h2><p>Bambu Lab spools, read by the ACE 2 Pro on your Snapmaker U1</p><p>Free and open source, built on multiACE by decay71</p><small>Independent project, not made by Snapmaker or Anycubic. Recorded in the app with example spools. Reading a tag takes about 30 seconds and is shown faster.</small></div>');
+}, [card, list]);
 await page.waitForTimeout(400); await page.clock.runFor(200);
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const camera = t => {

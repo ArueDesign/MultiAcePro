@@ -1,6 +1,8 @@
 # MultiAce Pro
 
-Run one to four Anycubic ACE filament units on the Snapmaker U1, with up to 16 spools, tag reading for Bambu Lab and other brands, and a live page for computer and phone. A free fork of [multiACE](https://github.com/decay71/multiACE) by decay71.
+**The Anycubic ACE 2 Pro on your Snapmaker U1 reads your Bambu Lab spools.** Put a spool in, wait about half a minute, and the slot shows its material, type, colour and brand. No scanning with a phone, no account, no typing.
+
+MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page for computer and phone. It is a free fork of [multiACE](https://github.com/decay71/multiACE) by decay71.
 
 [![Release](https://img.shields.io/github/v/release/ArueDesign/MultiAcePro?label=release&color=e39a12)](https://github.com/ArueDesign/MultiAcePro/releases)
 [![Tests](https://github.com/ArueDesign/MultiAcePro/actions/workflows/tests.yml/badge.svg)](https://github.com/ArueDesign/MultiAcePro/actions/workflows/tests.yml)
@@ -18,6 +20,20 @@ Run one to four Anycubic ACE filament units on the Snapmaker U1, with up to 16 s
 
 > [!NOTE]
 > Used on a real Snapmaker U1 with one ACE 2 Pro. Two to four units, other unit types and other firmware versions were tested in simulation only. Every feature below says how it was tested, and [reports from other setups](https://github.com/ArueDesign/MultiAcePro/issues/new?template=hardware_report.yml) are welcome.
+
+## Bambu Lab spools, read by themselves
+
+<p align="center"><img src="docs/img/bambu-spools.webp" width="560" alt="Four Bambu Lab spools in an ACE 2 Pro. The list below shows the material, type and brand that were read from each tag"></p>
+
+1. Put a genuine Bambu Lab spool into the ACE 2 Pro. The unit turns it until the tag is in front of the antenna.
+2. The slot fills in the material, the type (such as Matte or Glow), the colour, the brand and the weight of a full spool.
+3. Print. The tag is only read. Nothing on the spool is changed.
+
+**What you need:** an ACE 2 Pro with ACE2-Open 1.1.60O, the free community firmware by [Simon-CR](https://github.com/Simon-CR/ace2-pro-firmware-research). The page can [install it](docs/ACE-FIRMWARE.md).
+
+**How it was tested:** three real spools (PLA Basic, PLA Matte and PLA Glow) on our own printer. Two timed inserts took 26 and 32 seconds.
+
+**Good to know:** The tag does not know how much filament is left. A refill needs its tag on the spool. During a print, a new spool is read when the print has ended. The first ACE Pro does not read Bambu Lab tags with MultiAce Pro.
 
 ## What was missing, and what we added
 
