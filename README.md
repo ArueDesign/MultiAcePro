@@ -2,6 +2,7 @@
 
 [![Join the Facebook group](https://img.shields.io/badge/Facebook-Join_the_group-1877F2?style=for-the-badge&logo=facebook&logoColor=white)](https://www.facebook.com/groups/multiacepro)
 [![Join the Telegram group](https://img.shields.io/badge/Telegram-Join_the_group-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/multiacepro)
+[![Donate](https://img.shields.io/badge/Donate-Support_the_project-E39A12?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://aruedesign.ca/donate/?for=multiace-pro)
 
 **Your Anycubic ACE 2 Pro reads the RFID tag straight from the spool, on the Snapmaker U1.** Put a spool in, wait about half a minute, and the slot shows its material, type, colour and brand. No scanning with a phone, no account, no typing.
 
