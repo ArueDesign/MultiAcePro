@@ -52,7 +52,7 @@ Two pages are ours: **Home** and **Filament**. You see the spools that are in th
 
 It is your choice. The install line offers them, and one line brings Snapmaker's Home page back. It needs the [Extended Firmware by paxx12](docs/U1-FIRMWARE.md#our-touchscreen-pages), 2.0.0-paxx12-24 or 2.1.2-paxx12-25. On other firmware the installer leaves the screen alone.
 
-**How it was tested:** An earlier build runs on our printer with 2.0.0-paxx12-24. This build, and Snapmaker's program of 2.1.2-paxx12-25, were tested on a computer with a simulated screen, not yet on a printer.
+**How it was tested:** This build runs on our printer with 2.1.2-paxx12-25, since December 26, 2026. We have not printed with this firmware yet. On 2.0.0-paxx12-24 an earlier build ran on our printer; this build was tested there only on a computer with a simulated screen.
 
 ## What was missing, and what we added
 
@@ -141,7 +141,7 @@ MultiAce Pro works with its own spool list or with [Spoolman](https://github.com
 | Part | Supported |
 |---|---|
 | Printer | Snapmaker U1 only |
-| U1 firmware | Stock 1.4 to 2.2, or a [paxx12 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) based on one of these. We use 2.0.0-paxx12-24; the others rely on the work of multiACE. See [U1 firmware](docs/U1-FIRMWARE.md). |
+| U1 firmware | Stock 1.4 to 2.2, or a [paxx12 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) based on one of these. We use 2.1.2-paxx12-25 and used 2.0.0-paxx12-24 before; the others rely on the work of multiACE. See [U1 firmware](docs/U1-FIRMWARE.md). |
 | Number of units | 1 to 4, mixed types possible |
 
 | Unit | Works | Reads tags | One-step ACE firmware update |

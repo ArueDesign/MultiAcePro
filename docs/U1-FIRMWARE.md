@@ -7,8 +7,9 @@ This page is about the firmware of the **printer**. The firmware of the ACE unit
 | Firmware on the printer | MultiAce Pro |
 |---|---|
 | Stock older than 1.4 | No. Update the printer first. |
-| paxx12 Extended Firmware 2.0.0-paxx12-24 | Yes, this is the one we tested on a real printer |
-| Stock 1.4 to 2.1 (including 2.1.2), and Extended Firmware based on it | Yes, according to multiACE; not tested by us |
+| paxx12 Extended Firmware 2.1.2-paxx12-25 | Yes, this is the one on our printer now. Installed and running since December 26, 2026, not printed with yet |
+| paxx12 Extended Firmware 2.0.0-paxx12-24 | Yes, tested on our printer, with prints |
+| Stock 1.4 to 2.1 (including 2.1.2), and other Extended Firmware based on it | Yes, according to multiACE; not tested by us |
 | Stock 2.2.0 | Yes, according to the pre-release multiACE 2.01.1; not tested by us |
 | Any later version | No, until a new release says so |
 
@@ -45,7 +46,7 @@ They need the Extended Firmware, because only it can start another program on th
 | Extended Firmware | Tested |
 |---|---|
 | 2.0.0-paxx12-24 | an earlier build on our printer, this build on a computer with a simulated screen |
-| 2.1.2-paxx12-25 | on a computer with a simulated screen, not yet on a printer |
+| 2.1.2-paxx12-25 | this build on our printer |
 | others | not tested, the installer leaves the screen alone |
 
 After an update of the printer's firmware, run the install line again. If the new firmware brings a version of Snapmaker's program that our pages do not know, Snapmaker's own screen runs until a release fits.
@@ -62,7 +63,7 @@ A firmware update replaces or removes the program files of MultiAce Pro. After i
 4. Update the firmware as shown below.
 5. Switch Root Access on again if needed and run the install line.
 
-**Way 2: update, then run the install line again.** Settings in `printer_data` stay on the printer during a firmware update, and the installer carries them over. We have not tested this way on a real printer yet. If Klipper does not start after this way, use the uninstall option and install again.
+**Way 2: update, then run the install line again.** Settings in `printer_data` stay on the printer during a firmware update, and the installer carries them over. We did this once on our printer, from 2.0.0-paxx12-24 to 2.1.2-paxx12-25, and the spools, slots and settings were kept. The Wi-Fi password had to be entered again on the screen. If Klipper does not start after this way, use the uninstall option and install again.
 
 In both cases:
 
