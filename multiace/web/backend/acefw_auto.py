@@ -443,6 +443,11 @@ class AutoUpdate:
                 "pct": None, "msg": "", "target": "", "dry_run": False,
                 "results": []}
 
+    def forget(self) -> None:
+        """Drop the result of the last run: a unit is changed by hand."""
+        if not self.running:
+            self.status = self._blank()
+
     def blocks_others(self) -> bool:
         """True for every request that is not this run's own."""
         return self.running and not self._inside.get()

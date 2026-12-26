@@ -3431,7 +3431,7 @@ const __maApp = createApp({
       if (fwAuto.error) return {bad: true, text: `${t("ui.common.error")}: ${fwAuto.error}`};
       if (fwRunning.value)
         return {text: (job.total > 1 ? t("ui.fw.step", {n: job.index || 1, total: job.total}) + " " : "") + t("ui.fw.keep_on")};
-      if (job.state === "error") {
+      if (job.state === "error" && !job.dry_run) {
         const last = (job.results || []).some(x => !x.ok);
         return {bad: true, text: t("ui.fw.stopped") + (last || !job.msg ? "" : " " + job.msg)};
       }
@@ -3631,6 +3631,7 @@ const __maApp = createApp({
       } else if (!acefw.ace2kImage) {
         await _acefwInspect();
       }
+      fwLoad();   // the guided update can use this file: no download needed
     }
     async function _acefwInspect() {
       acefw.version = "";
@@ -3674,6 +3675,7 @@ const __maApp = createApp({
         acefw.busy = false;
         reloadState();
         acefwLoadCalibs();
+        fwAuto.seen = false; fwPoll();   // the server dropped the result of an earlier guided update
       }
     }
     async function _acefwStart(dry) {

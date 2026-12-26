@@ -1,5 +1,6 @@
 """The first ACE Pro (Gen 1) in the one-step update: its own image, flasher
 and protocol, on a simulated printer. No real unit was used."""
+import asyncio
 import os
 import unittest
 
@@ -204,6 +205,32 @@ class AcePro(Case):
         p.github = "down"           # the staged file is used by the batch
         self.assertEqual(self.run_batch([0])["state"], "done")
         self.assertEqual((u.firmware, p.downloads), (NEW, 1))
+
+    def test_a_flash_on_the_card_ends_the_old_result(self):
+        """Repair by hand after a failed run: the page forgets the failure."""
+        u = acepro(0)
+        u.reports = "V1.3.863"
+        printer(u)
+        self.assertEqual(self.run_batch([0])["state"], "error")
+        u.reports = None
+
+        async def repair():
+            up = (await self.req("POST", "/acefw/download_pro",
+                                 {"version": NEW}))[1]
+            body = {"ace": 0, "version": auto.PRO_IMAGE, "dry_run": True,
+                    "upload_id": up["upload_id"], "md5": up["md5"]}
+            seen = []
+            for dry in (True, False):
+                body["dry_run"] = dry
+                code, _ = await self.req("POST", "/acefw/flash", body)
+                self.assertEqual(code, 200)
+                while main._acefw_card_running():
+                    await asyncio.sleep(0.01)
+                seen.append((await self.req(
+                    "GET", "/acefw/auto/status"))[1]["state"])
+            return seen
+        self.assertEqual(self.go(repair()), ["error", "idle"])
+        self.assertEqual(u.firmware, NEW)
 
     def test_ace_2_is_unchanged(self):
         self.assertEqual((auto.OPEN, auto.STOCK), ("1.1.60O", STOCKV))

@@ -6046,7 +6046,10 @@ async def acefw_flash(payload: dict | None = None) -> dict:
     protocol Klipper reports). dry_run runs the identical chain (release,
     open, version query, firmware parse) without writing anything - the
     'Testlauf'."""
-    return await _acefw_flash_start(payload or {})
+    out = await _acefw_flash_start(payload or {})
+    if not (payload or {}).get("dry_run"):
+        _acefw_batch.forget()       # its result says nothing about now
+    return out
 
 
 async def _acefw_flash_start(p: dict, guard=None) -> dict:
