@@ -54,7 +54,7 @@ All units that need the update are done one after another. You can close the pag
 
 | State | Meaning |
 |---|---|
-| Up to date | The unit runs ACE2-Open 1.1.60O. |
+| Up to date | The unit runs ACE2-Open 1.1.60O, or CV1.3.871 on an ACE Pro. |
 | Update available | The unit can be updated. |
 | Newer version installed | The unit stays as it is. |
 | Community firmware installed | An ACE Pro that already reads tags of other brands. It stays as it is. |
@@ -81,10 +81,10 @@ python3 /home/lava/multiace_web/tools/ace_firmware.py --update
 |---|---|
 | `--list` | Shows the units. This is also what happens without an option. |
 | `--update` | Installs ACE2-Open on every ACE 2 Pro that can take it. |
-| `--update --ace 2` | Only unit 2. An ACE Pro of the first generation is updated only this way. Repeat `--ace` for more units. The numbers are the ones in the list. |
+| `--update --ace 2` | Only unit 2. An ACE Pro of the first generation is updated only this way, and only from its stock firmware. Repeat `--ace` for more units. The numbers are the ones in the list. |
 | `--stock --ace 1` | Puts Anycubic's stock firmware back on unit 1. |
 | `--dry-run` | Test run together with `--update` or `--stock`. Writes nothing. |
-| `--file FILE` | Uses your own stock 1.1.31 file, a `.bin` or a `.swu` without a password. |
+| `--file FILE` | For the ACE 2 Pro: uses your own stock 1.1.31 file, a `.bin` or a `.swu` without a password. |
 | `--yes` | Does not ask. |
 
 The tool asks `Write this firmware now? Type yes to go on:` before it writes. Ctrl-C closes only the display; the update itself goes on.
@@ -125,6 +125,8 @@ Removing MultiAce Pro does not change the firmware of the units. If you want bot
 
 ## Use your own firmware file
 
+This part is for the ACE 2 Pro. For the first ACE Pro see [below](#ace-pro-first-generation).
+
 If the printer has no internet access, or the download fails, you can use Anycubic's own file `ACE2_V1.1.31_20260306` as `.bin` or `.swu`. Only this version fits.
 
 1. Open **Devices** and press **Update firmware** on the card of the unit.
@@ -141,7 +143,7 @@ The bootloader of the unit is not overwritten, so in most cases the firmware can
 | Message or symptom | What to do |
 |---|---|
 | "A print is running." or "The dryer of this unit is on. Stop it first." | Nothing was written. Wait or stop the dryer, then start again. |
-| "The firmware file could not be prepared: ..." | Nothing was written. Check the internet access of the printer, or [use your own file](#use-your-own-firmware-file). |
+| "The firmware file could not be prepared: ..." | Nothing was written. Check the internet access of the printer, or [use your own file](#use-your-own-firmware-file) (ACE Pro: see [its part](#ace-pro-first-generation)). |
 | "The units changed their places. Check the list again." | Nothing was written. Another unit is at the place that you chose. Press **Check again** and choose again. |
 | "The printer did not answer." or "release not confirmed by the printer" | Nothing was written. Try again. If the unit stays disconnected, restart Klipper. |
 | "The unit did not confirm its serial number. Nothing was written." | Switch the unit off and on, wait a minute and try again. Check the cable. |
@@ -149,9 +151,9 @@ The bootloader of the unit is not overwritten, so in most cases the firmware can
 | "This unit runs ace2k. Flash the stock firmware 1.1.31 first." | See [ACE2_FLASH.md](../multiace/docs/ACE2_FLASH.md). |
 | "The firmware ... was written and checked, but the unit did not reconnect. ..." | Leave the unit powered for two minutes, then switch it off and on. |
 | The update stopped while writing | Leave the unit powered and do not restart the printer. Press **Update firmware** on the card of the unit and install the firmware from there. |
-| The page no longer finds the unit | Use the rescue below. |
+| The page no longer finds the unit | ACE 2 Pro only: use the rescue below. |
 
-**Rescue on the command line.** If the page cannot reach the unit any more, the flasher of the ace2k project can write the stock image 1.1.31. Do this in a root SSH session, and not during a print.
+**Rescue on the command line, only for the ACE 2 Pro.** If the page cannot reach the unit any more, the flasher of the ace2k project can write the stock image 1.1.31. Do this in a root SSH session, and not during a print.
 
 1. Look for the stock file. The one-step update keeps a checked copy on the printer as soon as it has prepared the file once:
 
@@ -185,6 +187,8 @@ The bootloader of the unit is not overwritten, so in most cases the firmware can
    /etc/init.d/S60klipper start
    ```
 
+If an ACE Pro (first generation) with community firmware is connected, look at its version afterwards. One user of another setup reported that starting Klipper this way put the stock firmware back. We did not find such a step in the U1 firmware 2.1.2-paxx12-25; other versions were not checked.
+
 This way comes from the [multiACE guide](../multiace/docs/ACE2_FLASH.md#if-something-goes-wrong). We checked that the flasher accepts the stock file with this command, but we have not used it on a unit. The risk that a unit stays unusable cannot be ruled out.
 
 ## ACE Pro (first generation)
@@ -197,7 +201,7 @@ With Anycubic's firmware, the first ACE Pro reads only Anycubic's own tags. With
 | Read Anycubic tags | yes | yes |
 | Read Bambu Lab, TigerTag and OpenSpool tags | no | yes, reported on real units |
 | Read Elegoo and OpenPrintTag tags | no | in the firmware, no report yet |
-| Card number of the spool | no | only on request, with a slow read of about a minute |
+| Card number of the spool | no | only on request, with **Read tag**; from about one to several minutes (calculated, not measured) |
 
 > [!IMPORTANT]
 > We do not own a first ACE Pro. We tested this installation only in a simulation, with the real firmware file. The makers of [multiACE](https://github.com/decay71/multiACE) report that the same file and the same flasher worked on their ACE Pro units, there and back.
@@ -225,9 +229,11 @@ The button **Update ACE firmware** and the install line never change an ACE Pro.
 - Two spools of the same kind cannot be told apart, because the unit does not report the number of the card.
 - Writing tags is not possible with this unit.
 
+**Without internet access.** Get `ACE_V1.3.863_tunnel_ops.bin` from [Godless50's repository](https://github.com/Godless50/ACE-PRO-v1.-NFC-UID). Press **Update firmware** on the card of the unit, choose **Local firmware file** and select the file. Then press **Install tag reading** in the card **ACE firmware**.
+
 **Go back.** We do not host or link to Anycubic's firmware. You need your own copy of `ACE_V1.3.863_20250518.bin`. Open **Devices**, press **Update firmware** on the card of the unit, choose **Local firmware file**, select the file and press **Flash…**.
 
-**When it stopped while writing.** Leave the unit powered. The bootloader is not overwritten. Press **Update firmware** on the card of the unit, choose **OpenCubic** and the version, and press **Flash…**. More about the flasher: [GEN1_FLASH.md](../multiace/docs/GEN1_FLASH.md).
+**When it stopped while writing.** Leave the unit powered. The bootloader is not overwritten. Press **Update firmware** on the card of the unit, choose **OpenCubic** and the version, and press **Flash…**. If the page no longer finds the unit, switch it off and on once. We have no rescue on the command line for this unit. Do not use the rescue of the ACE 2 Pro. More about the flasher: [GEN1_FLASH.md](../multiace/docs/GEN1_FLASH.md).
 
 ## Other units
 

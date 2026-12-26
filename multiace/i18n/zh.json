@@ -583,7 +583,7 @@
       "keep_on": "请保持打印机和 ACE 设备通电并连接。",
       "finished": "已完成，设备可以使用。",
       "stopped": "更新已停止，其余设备未作更改。",
-      "all_current": "所有设备均为最新版本。",
+      "all_current": "没有需要更新的设备。",
       "confirm_title": "更新 ACE 固件？",
       "confirm_what": "{units}：将安装固件 {target}。",
       "confirm_time": "大约需要 {n} 分钟。",

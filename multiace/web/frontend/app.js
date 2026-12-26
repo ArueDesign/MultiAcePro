@@ -3401,7 +3401,8 @@ const __maApp = createApp({
       u.kind !== "acepro" && ["current", "newer", "can_update"].includes(u.state) && u.firmware && fwVer(u.firmware) !== fwVer(fwAuto.data.stock)));
     const fwRows = computed(() => ((fwAuto.data || {}).units || []).map(u => {
       const job = fwAuto.job || {}, run = fwRunning.value;
-      const res = run || job.state === "error" || fwAuto.seen ? (job.results || []).find(x => x.ace === u.ace) : null;
+      // a test run from the command line changes nothing
+      const res = !job.dry_run && (run || job.state === "error" || fwAuto.seen) ? (job.results || []).find(x => x.ace === u.ace) : null;
       let view = u.state, text = t("ui.fw.state_" + u.state), version = fwVer(u.firmware);
       let hint = ["unsupported", "offline", "busy", "newer"].includes(u.state) ? t("ui.fw.hint_" + u.state) : "";
       // The server names the exact cause (daisy chain, dryer on). Its texts are
@@ -3423,7 +3424,7 @@ const __maApp = createApp({
         view = "queued"; hint = ""; text = t("ui.fw.queued");
       } else if (u.state === "can_update") version = `${version} → ${fwVer(u.target || fwAuto.data.target)}`;
       return {ace: u.ace, model: u.model, version, view, text, hint, pct: pct === null ? undefined : pct,
-              install: gen1 && view === "can_update"};
+              install: gen1 && u.state === "can_update" && !run};
     }));
     const fwSummary = computed(() => {
       const job = fwAuto.job || {}, units = (fwAuto.data || {}).units || [];
@@ -3434,7 +3435,7 @@ const __maApp = createApp({
         const last = (job.results || []).some(x => !x.ok);
         return {bad: true, text: t("ui.fw.stopped") + (last || !job.msg ? "" : " " + job.msg)};
       }
-      if (fwAuto.seen && job.state === "done") return {text: t("ui.fw.finished")};
+      if (fwAuto.seen && job.state === "done" && !job.dry_run) return {text: t("ui.fw.finished")};
       if (units.some(u => u.state === "can_update")) return {text: ""};
       return {text: units.some(u => u.state === "current") && !units.some(u => ["offline", "busy"].includes(u.state)) ? t("ui.fw.all_current") : ""};
     });

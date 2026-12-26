@@ -119,7 +119,7 @@ Single serial errors in the console are normal; the program connects again by it
 
 ## A spool is not recognised
 
-- **Bambu Lab or OpenSpool spool:** the unit must be an ACE 2 Pro with ACE2-Open 1.1.60O. Look under **Devices**. With stock firmware only Anycubic tags are read.
+- **Bambu Lab or OpenSpool spool:** the unit must be an ACE 2 Pro with ACE2-Open 1.1.60O, or an [ACE Pro (first generation)](ACE-FIRMWARE.md#ace-pro-first-generation) with the community firmware CV1.3.871. Look under **Devices**. With stock firmware only Anycubic tags are read.
 - **Wait.** Reading takes about half a minute, sometimes longer. During a print, the tag is read when the print has ended.
 - **Insert one spool at a time.** Slots 1 and 2 share an antenna, and so do slots 3 and 4. If the neighbour slot is loaded into a toolhead, its tag may cover the new one. Unload that toolhead, then use **Read tag** in the slot window.
 - **An old label stays:** a label that you set by hand before the first tag was read may stay. Clear the label of the slot once and read the tag again.

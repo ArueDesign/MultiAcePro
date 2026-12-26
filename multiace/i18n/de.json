@@ -1389,7 +1389,7 @@
       "keep_on": "Drucker und ACE-Einheiten eingeschaltet und verbunden lassen.",
       "finished": "Fertig. Die Einheiten sind einsatzbereit.",
       "stopped": "Das Update wurde gestoppt. Die übrigen Einheiten wurden nicht verändert.",
-      "all_current": "Alle Einheiten sind aktuell.",
+      "all_current": "Es gibt nichts zu aktualisieren.",
       "confirm_title": "ACE-Firmware aktualisieren?",
       "confirm_what": "{units}: Firmware {target} wird installiert.",
       "confirm_time": "Das dauert etwa {n} Minuten.",

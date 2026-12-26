@@ -8,7 +8,7 @@ A tag format is useful when a brand writes the material, the colour and other da
 
 ## What you need
 
-- An ACE 2 Pro with the [ACE2-Open firmware](ACE-FIRMWARE.md). The ace2k firmware uses the same formats; there it was tested in simulation only. An ACE Pro of the first generation [reads tags by itself](ACE-FIRMWARE.md#ace-pro-first-generation) and knows only the formats in its firmware. The **Read** button uses the formats of MultiAce Pro there too, but it takes about a minute.
+- An ACE 2 Pro with the [ACE2-Open firmware](ACE-FIRMWARE.md). The ace2k firmware uses the same formats; there it was tested in simulation only. An ACE Pro of the first generation [reads tags by itself](ACE-FIRMWARE.md#ace-pro-first-generation) and knows only the formats in its firmware. The **Read tag** button uses the formats of MultiAce Pro there too; we tested that in simulation only. It takes from about one to several minutes (calculated, not measured).
 - A spool with a tag of the type NTAG213, 215 or 216. QIDI tags (MIFARE Classic with the public default key) work as well.
 - What is printed on the spool, to compare: material, colour, temperatures, weight
 

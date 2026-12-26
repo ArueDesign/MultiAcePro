@@ -1374,7 +1374,7 @@
       "keep_on": "Yazıcıyı ve ACE ünitelerini açık ve bağlı tutun.",
       "finished": "Tamamlandı. Üniteler kullanıma hazır.",
       "stopped": "Güncelleme durdu. Kalan üniteler değiştirilmedi.",
-      "all_current": "Tüm üniteler güncel.",
+      "all_current": "Güncellenecek bir şey yok.",
       "confirm_title": "ACE yazılımı güncellensin mi?",
       "confirm_what": "{units}: {target} sürümü kurulacak.",
       "confirm_time": "Bu işlem yaklaşık {n} dakika sürer.",

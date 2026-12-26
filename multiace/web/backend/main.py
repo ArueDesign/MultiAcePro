@@ -5705,11 +5705,12 @@ async def _acefw_run(ace: int, port: str, version: str,
                 # optional there, see flash()).
                 if not dry_run:
                     raise
-            if guard is not None:
-                await guard(port, fw)
+            # The guard may return a last check for the moment before the
+            # write: waking an ACE Pro can take a while.
+            last = await guard(port, fw) if guard is not None else None
             _acefw["result"] = await asyncio.to_thread(
                 ace1_flash.flash, port, fw, _prog, dry_run, force,
-                image_error)
+                image_error, last)
             return
         import ace2_ota
         fw, image_error = None, ""

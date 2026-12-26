@@ -137,6 +137,44 @@ class AcePro(Case):
                 p, "print_state", "printing")
         self.fails(u, "A print is running", prepare)
 
+    def test_print_starts_while_the_unit_is_woken(self):
+        """After every check of the guard, before the first write."""
+        u = acepro(0)
+        real, asked, held = u.handle_pro, [], []
+
+        def handle(payload):
+            asked.append(payload)
+            if b"iap_version" in payload:
+                held[0].print_state = "printing"
+            return real(payload)
+        u.handle_pro = handle
+        self.fails(u, "A print is running", held.append)
+        self.assertFalse(any(b"iap_upgrade" in a for a in asked))
+
+    def test_other_community_firmware_is_not_replaced(self):
+        for fw in ("CV1.3.863", "CV1.3.900"):
+            u = acepro(0, fw)
+            printer(u)
+            self.refused(409, "stays as it is", [0])
+            self.untouched(u)
+
+    def test_a_failed_hand_back_does_not_hide_a_failed_flash(self):
+        for bad in ("reports", "mute"):
+            u = acepro(0)
+            setattr(u, bad, "V1.3.863" if bad == "reports" else True)
+
+            def prepare(p):
+                p.resume_fails = True
+            _, st = self.fails(u, "Flash it again", prepare, wrote=True)
+            self.assertNotIn("written and checked", st["msg"])
+
+    def test_a_failed_hand_back_after_a_good_flash(self):
+        u = acepro(0)
+
+        def prepare(p):
+            p.resume_fails = True
+        self.fails(u, "written and checked", prepare, wrote=True)
+
     def test_unplugged_while_writing(self):
         u = acepro(0)
         u.fail_chunk = (500, "unplug")

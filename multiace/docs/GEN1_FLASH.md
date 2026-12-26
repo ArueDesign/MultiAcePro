@@ -54,9 +54,10 @@ sequence, but nothing on the wire:
 
 ## Traps (keep these documented)
 
-* **Not on the Snapmaker U1, but on Anycubic's Kobra system: never flash
-  via `/etc/init.d/S60klipper start|restart`.** The U1's script checks only
-  the printer's own boards (read on 2.1.2-paxx12-25). On the Kobra that path
+* **Do not flash via `/etc/init.d/S60klipper start|restart`.** Godless50
+  reported the following on their printer. In the U1 script of
+  2.1.2-paxx12-25 we found only checks of the printer's own boards; other
+  firmware versions were not checked. The report: that path
   runs the printer's own update check and re-flashes the stock ACE
   firmware over a modified image (observed on hardware: the device went
   back to `V1.3.863` and `/tmp` was wiped). Use the web card, and a

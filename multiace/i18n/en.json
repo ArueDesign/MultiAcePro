@@ -1388,7 +1388,7 @@
       "keep_on": "Keep the printer and the ACE units switched on and connected.",
       "finished": "Finished. The units are ready to use.",
       "stopped": "The update stopped. The remaining units were not changed.",
-      "all_current": "All units are up to date.",
+      "all_current": "There is nothing to update.",
       "confirm_title": "Update ACE firmware?",
       "confirm_what": "{units}: firmware {target} will be installed.",
       "confirm_time": "This takes about {n} minutes.",

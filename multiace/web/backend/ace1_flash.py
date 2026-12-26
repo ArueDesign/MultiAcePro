@@ -377,7 +377,7 @@ def _fw_version(get_info_resp):
 
 def flash(port: str, fw, progress,
           dry_run: bool = False, force: bool = False,
-          image_error: str = '') -> dict:
+          image_error: str = '', before_write=None) -> dict:
     """Run the Gen-1 IAP sequence. `progress(pct, msg)` is called
     throughout (pct None = indeterminate). Returns a result dict; raises
     FlashError on anything that ends the update.
@@ -386,6 +386,10 @@ def flash(port: str, fw, progress,
     (`fw` may be None, `image_error` carries why it could not be parsed),
     exactly like ace2_ota.flash - the port + current version are worth
     confirming before fighting with an image.
+
+    `before_write()` is called once the unit has answered, directly before
+    the first command that changes it; what it raises ends the flash with
+    nothing written.
 
     `force` is accepted for signature parity with ace2_ota.flash and is
     UNUSED: a Gen-1 version string does not identify an image, so there
@@ -440,6 +444,8 @@ def flash(port: str, fw, progress,
         total = len(fw.data)
         n_chunks = (total + MAX_CHUNK - 1) // MAX_CHUNK
 
+        if before_write is not None:
+            before_write()
         _p(0.0, "announcing upgrade (size=%d crc=0x%04X version=%s)"
            % (total, fw.image_crc, fw.version))
         up = transport.rpc("iap_upgrade",

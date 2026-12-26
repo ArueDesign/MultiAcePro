@@ -75,9 +75,21 @@ class Cli(unittest.TestCase):
         self.assertIn("now V1.3.863, then CV1.3.871", out)
         self.assertIn("have not tested", out)
         self.assertNotIn("ACE2-Open is", out)
-        code, _, err = self.cli("--stock", "--ace", "1", "--yes")
+        code, out, err = self.cli("--stock", "--ace", "1")
         self.assertEqual(code, 1)
         self.assertIn("your own file", err)
+        self.assertNotIn("1.1.31", out)
+        code, out, err = self.cli("--update", "--ace", "1", "--file", "/x")
+        self.assertEqual(code, 1)
+        self.assertIn("only for the ACE 2 Pro", err)
+
+    def test_a_drying_ace_pro_holds_nothing_up(self):
+        a, g1 = Unit(0, "V" + OPEN), Unit(1, "V1.3.863", "v1")
+        g1.dryer = "drying"
+        printer(a, g1)
+        code, out, err = self.cli("--update", "--yes")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("nothing to update", out)
 
     def test_numbers_as_shown(self):
         """With the display counting from 1."""

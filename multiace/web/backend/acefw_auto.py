@@ -31,6 +31,7 @@ unit being written and is null when it is not known.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextvars
 import hashlib
 import json
@@ -51,6 +52,7 @@ PRO_IMAGE = "1.3.871-tunnel"        # key in ace1_flash.KNOWN_FIRMWARE
 PRO_OPEN = "CV1.3.871"              # what the unit reports with it
 PRO_FROM = ("1.3.856", "1.3.863")   # stock versions it was installed over
 PRO_FILE = "ACE_V1.3.863_tunnel_ops.bin"
+PRO_PRIME = 12                      # tries to wake the unit, 1.3 s or more each
 PRO_FILE_HINT = (
     "Nothing was flashed. You can use the file %s instead: choose it on the "
     "card of the ACE Pro under Devices, Update firmware, and start again."
@@ -198,7 +200,8 @@ def confirm_pro(port: str, firmware: str) -> None:
     import ace1_flash
     transport = ace1_flash.Gen1Transport(port)
     try:
-        info = transport.rpc("get_info") if transport.prime() else None
+        info = (transport.rpc("get_info")
+                if transport.prime(tries=PRO_PRIME) else None)
         got = _norm(ace1_flash._fw_version(info))
         if not got:
             raise AutoError("No ACE Pro answers on this port. Nothing was "
@@ -343,6 +346,12 @@ def is_pro(unit: dict) -> bool:
     """The first ACE Pro (Gen 1), also while it is offline."""
     return (unit.get("flash_engine") == "iap_v1"
             or str(unit.get("protocol") or "").lower() == "v1")
+
+
+def why_new(unit: dict) -> str:
+    return ("This unit already has community firmware (%s) that reads the "
+            "tags of other brands. It stays as it is."
+            % _norm(unit.get("firmware")))
 
 
 def unit_unsupported(unit: dict) -> str:
@@ -549,9 +558,7 @@ class AutoUpdate:
             return "current", ""
         busy = blocked or unit_blocker(unit)
         if is_pro(unit) and fw not in PRO_FROM:
-            return "newer", busy or (
-                "This unit already has community firmware (%s) that reads "
-                "the tags of other brands. It stays as it is." % fw)
+            return "newer", busy or why_new(unit)
         if not is_pro(unit) and _nums(fw) > _nums(OPEN):
             return "newer", busy
         return ("busy", busy) if busy else ("can_update", "")
@@ -642,6 +649,10 @@ class AutoUpdate:
                 if why:
                     raise AutoError("Unit %d: %s" % (ace + base, why))
                 pro = is_pro(unit)
+                if pro and target != STOCK and state == "newer":
+                    # never tested over another community version
+                    raise AutoError("Unit %d: %s %s"
+                                    % (ace + base, why_new(unit), CARD_HINT))
                 if pro and target == STOCK:
                     raise AutoError(
                         "Unit %d is an ACE Pro. Its original firmware goes "
@@ -736,8 +747,12 @@ class AutoUpdate:
                     bad = unit_unsupported(entry) or firmware_unsupported(entry)
                     if is_pro(entry) != unit["pro"]:
                         bad = "Another model is connected at this place."
+                    elif unit["pro"] and not bad and _norm(entry.get(
+                            "firmware")) not in PRO_FROM + (PRO_OPEN,):
+                        bad = why_new(entry)
                     if bad:
-                        raise AutoError(bad)
+                        raise AutoError(bad + " Nothing was written to this "
+                                              "unit.")
                     if entry.get("auto_dry_running") or str(
                             (entry.get("dryer") or {}).get("status")
                             or "stop").lower() != "stop":
@@ -787,18 +802,35 @@ class AutoUpdate:
                 raise AutoError("The staged firmware file is not the checked "
                                 "one. " + (PRO_FILE_HINT if unit["pro"]
                                            else OWN_FILE_HINT))
-            snap = await self._snap()
-            why = print_blocker(snap.get("raw")) \
-                or action_blocker(snap, moving=False)
-            if why:
-                raise AutoError(why + " Nothing was written to this unit.")
-            if self._same(snap, unit).get("serial_path") != port:
-                raise AutoError("The port of the unit changed. Nothing was "
-                                "written to it.")
-            if unit["pro"]:
-                await asyncio.to_thread(confirm_pro, port, res["from"])
-            else:
+
+            async def rests():
+                snap = await self._snap()
+                why = print_blocker(snap.get("raw")) \
+                    or action_blocker(snap, moving=False)
+                if why:
+                    raise AutoError(why + " Nothing was written to this unit.")
+                if self._same(snap, unit).get("serial_path") != port:
+                    raise AutoError("The port of the unit changed. Nothing "
+                                    "was written to it.")
+
+            await rests()
+            if not unit["pro"]:
                 await asyncio.to_thread(confirm_unit, port, unit["key"])
+                return None
+            await asyncio.to_thread(confirm_pro, port, res["from"])
+            # An idle ACE Pro resets itself, so it may take long to answer.
+            # The flasher asks again directly before it writes.
+            loop = asyncio.get_running_loop()
+
+            def last():
+                asked = asyncio.run_coroutine_threadsafe(rests(), loop)
+                try:
+                    asked.result(timeout=10)
+                except concurrent.futures.TimeoutError:
+                    asked.cancel()
+                    raise AutoError("The printer did not answer. Nothing was "
+                                    "written to this unit.")
+            return last
 
         self._say("flashing", "Releasing the unit.")
         p = {"ace": unit["ace"], "version": STOCK, "upload_id": upload,
@@ -809,6 +841,9 @@ class AutoUpdate:
             p.update(patch_to_open=True, patch_target=OPEN)
         done = await self.io.flash(p, guard, progress)
         r = done.get("result") or {}
+        # The flasher of the ACE Pro calls every version "verified".
+        proven = bool(r.get("verified")) and (not unit["pro"] or (
+            _norm(r.get("new")) == target and r.get("app_alive") is True))
         if done.get("error"):
             # The flasher sets a percentage right before its first update
             # frame and a failed flash leaves it there.
@@ -818,7 +853,7 @@ class AutoUpdate:
                 bool(r) and not r.get("skipped"))))
             why = re.sub(r"\s*For more information check: \S+", "",
                          str(done["error"])).rstrip(". ") + "."
-            if r.get("verified"):
+            if proven:
                 why += (" The firmware was written and checked. Switch the "
                         "unit off and on, then restart the firmware.")
             elif wrote:

@@ -121,7 +121,9 @@ def overview(api, installer):
         if now != seen:
             seen, since = now, time.monotonic()
         ready = ov is not None and (ov["running"] or (
-            now and not any(st in ("offline", "busy") for _, st in now)
+            now and not any(u["state"] == "offline" or
+                            u["state"] == "busy" and not is_pro(u)
+                            for u in ov["units"])
             and time.monotonic() - since >= still))
         if ready or not installer or time.monotonic() >= end:
             if why is not None:
@@ -242,7 +244,19 @@ def run(args):
             if args.installer and not ov["units"]:
                 print("Connect the ACE units and run the same line again, or "
                       "update them later in the page.")
-            return 1 if any(u["state"] == "busy" for u in ov["units"]) else 0
+            return 1 if any(u["state"] == "busy" and not is_pro(u)
+                            for u in ov["units"]) else 0
+        pros = [n for n, u in chosen if is_pro(u)]
+        if args.stock and pros:
+            raise Fail("Unit %d is an ACE Pro. Its original firmware goes "
+                       "back with your own file: open Devices in the page and "
+                       "press Update firmware on the card of this unit."
+                       % pros[0])
+        if args.file and len(pros) == len(chosen):
+            raise Fail("--file is only for the ACE 2 Pro. For an ACE Pro "
+                       "choose the file ACE_V1.3.863_tunnel_ops.bin in the "
+                       "page: Devices, Update firmware on the card of the "
+                       "unit. Then run this again without --file.")
         print("Test run:" if args.dry_run else "Firmware:")
         for n, u in chosen:
             print("  Unit %d: now %s, then %s" % (
