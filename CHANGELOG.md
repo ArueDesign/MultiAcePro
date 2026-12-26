@@ -2,6 +2,10 @@
 
 MultiAce Pro has its own version numbers since 2.10.0. Each entry names the version of multiACE that it is based on. For the history of multiACE, see its [releases](https://github.com/decay71/multiACE/releases).
 
+## Next version
+
+- The icon with the four bars is back in the browser tab and on the home screen of a phone.
+
 ## 2.12.0
 
 Based on multiACE 2.01.1 by decay71.
