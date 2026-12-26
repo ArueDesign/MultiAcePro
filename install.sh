@@ -298,6 +298,10 @@ def acefw_open(path):
     """'no' when the page knows the units and none waits for ACE2-Open."""
     d = load(path)
     units = d.get("units") if isinstance(d, dict) else None
+    # An ACE Pro of the first generation is never updated from here.
+    if units and all(u.get("kind") == "acepro" for u in units):
+        return "no"
+    units = [u for u in units or [] if u.get("kind") != "acepro"]
     # A unit that has not told its firmware or serial number yet may still do so.
     done = units and all(u.get("state") in ("current", "newer") or u.get("state") == "unsupported"
                          and "did not report" not in str(u.get("reason")) for u in units)

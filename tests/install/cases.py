@@ -1228,6 +1228,23 @@ def everything_is_there():
     check("Not installed: the ACE firmware" not in out, "a unit that has it is not named as open", out)
 
 @case
+def everything_leaves_an_ace_pro():
+    """The first ACE Pro is never offered or updated by the installer."""
+    old = {"kind": "acepro", "firmware": "V1.3.863", "target": "CV1.3.871"}
+    everything_new([[0, {}], [0, dict(old, ace=1, number=2)]])
+    rc, out = install(answer="y")
+    check(rc == 0 and json.loads(read("/tmp/acefw-started"))["aces"] == [0], "only the ACE 2 Pro is updated", out)
+    check("Unit 2: an ACE Pro reads" in out and "--update --ace 2" in out, "it is said how to update it", out)
+
+@case
+def everything_with_only_an_ace_pro():
+    everything_new([[0, {"kind": "acepro", "firmware": "V1.3.863"}]])
+    installed(VERSION)
+    rc, out = install("--screen", "--no-reboot")
+    rc, out = install(answer=())
+    check(rc == 0 and "can install everything" not in out and not os.path.exists("/tmp/acefw-started"), "no question", out)
+
+@case
 def everything_only_what_was_named():
     """What the question did not name is not installed, also after a yes."""
     everything_new([[0, {"state": "current", "firmware": "1.1.60O"}]])

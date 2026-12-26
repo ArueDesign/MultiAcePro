@@ -1,4 +1,4 @@
-"""ACE 2 Pro firmware in one step, for one to four units (MultiAce Pro).
+"""ACE firmware in one step, for one to four units (MultiAce Pro).
 
 What it does
   1. Gets a stock 1.1.31 image: the file the user uploaded, the checked copy
@@ -12,6 +12,14 @@ What it does
      resume). Before each unit: idle checks. Between release and the first
      written byte: the print state again, and the serial number of the unit
      on the opened port (confirm_unit). Stops at the first failure.
+
+The first ACE Pro (Gen 1) goes the same way with its own image and flasher:
+the community firmware CV1.3.871 (OpenCubic by Jupsi with the reader tunnel by
+Godless50), which decodes the tags of Bambu Lab and others by itself. The
+image is the user's upload, the kept copy or a download from Godless50's
+repository, and must match ace1_flash.KNOWN_FIRMWARE. The way back is the
+unit's own card with a stock file of the user. The unit has no serial number:
+its USB socket names it, and the answer in its own protocol proves the model.
 
 This module holds no HTTP and no Klipper code. main.py passes an `io` object
 (see AutoUpdate), so the tests drive it with a simulated printer.
@@ -38,6 +46,15 @@ STOCK = "1.1.31"
 OPEN = "1.1.60O"
 STOCK_FILE = "ACE2_V1.1.31_20260306.bin"
 MAX_UNITS = 4
+
+PRO_IMAGE = "1.3.871-tunnel"        # key in ace1_flash.KNOWN_FIRMWARE
+PRO_OPEN = "CV1.3.871"              # what the unit reports with it
+PRO_FROM = ("1.3.856", "1.3.863")   # stock versions it was installed over
+PRO_FILE = "ACE_V1.3.863_tunnel_ops.bin"
+PRO_FILE_HINT = (
+    "Nothing was flashed. You can use the file %s instead: choose it on the "
+    "card of the ACE Pro under Devices, Update firmware, and start again."
+    % PRO_FILE)
 
 OWN_FILE_HINT = (
     "Nothing was flashed. You can use your own stock file instead: open "
@@ -154,7 +171,45 @@ def read_stock(path) -> bytes | None:
         return None
 
 
+def check_pro(data: bytes) -> bytes:
+    """The ACE Pro community image, byte for byte the listed one."""
+    import ace1_flash
+    e = ace1_flash.KNOWN_FIRMWARE[PRO_IMAGE]
+    if (len(data) != e["size"] or hashlib.md5(data).hexdigest() != e["md5"]
+            or ace1_flash.crc16_mcrf4xx(data) != e["crc"]):
+        raise AutoError("The ACE Pro firmware file is not the listed one "
+                        "(size or checksum differs).")
+    return data
+
+
+def read_pro(path) -> bytes | None:
+    try:
+        with open(path, "rb") as f:
+            return check_pro(f.read())
+    except Exception:
+        return None
+
+
 # ------------------------------------------------------- the unit on the wire
+
+def confirm_pro(port: str, firmware: str) -> None:
+    """An ACE Pro answers on `port` in its own protocol and runs the firmware
+    that Klipper showed. An ACE 2 does not speak this protocol."""
+    import ace1_flash
+    transport = ace1_flash.Gen1Transport(port)
+    try:
+        info = transport.rpc("get_info") if transport.prime() else None
+        got = _norm(ace1_flash._fw_version(info))
+        if not got:
+            raise AutoError("No ACE Pro answers on this port. Nothing was "
+                            "written. " + CARD_HINT)
+        if got != firmware:
+            raise AutoError("The unit on this port reports firmware %s, not "
+                            "%s. Nothing was written. Check the list again."
+                            % (got, firmware))
+    finally:
+        transport.close()
+
 
 def confirm_unit(port: str, key: str, rounds: int = 8,
                  window: float = 0.25) -> None:
@@ -284,14 +339,19 @@ def _nums(v) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", _norm(v))[:3])
 
 
+def is_pro(unit: dict) -> bool:
+    """The first ACE Pro (Gen 1), also while it is offline."""
+    return (unit.get("flash_engine") == "iap_v1"
+            or str(unit.get("protocol") or "").lower() == "v1")
+
+
 def unit_unsupported(unit: dict) -> str:
     """Why this unit can never take this update as it is; '' when it can.
     Only what is known for sure: an ACE 2 without a connection is not
     unsupported, it is offline."""
     engine = str(unit.get("flash_engine") or "")
     if engine == "iap_v1":
-        return ("This is an ACE Pro (Gen 1). ACE2-Open is only for the "
-                "ACE 2 Pro.")
+        return ""
     if engine == "ace2k":
         return ("This unit runs ace2k. Flash the stock firmware 1.1.31 "
                 "first. " + CARD_HINT)
@@ -311,6 +371,12 @@ def firmware_unsupported(unit: dict) -> str:
     fw = _norm(unit.get("firmware"))
     if not fw or fw.lower() == "unknown":
         return "The unit did not report its firmware version. " + CARD_HINT
+    if is_pro(unit):
+        if fw in PRO_FROM or fw.upper().startswith("CV"):
+            return ""
+        return ("The unit reports firmware %s. The tag firmware was only "
+                "installed over %s so far. %s"
+                % (fw, " and ".join(PRO_FROM), CARD_HINT))
     if ace2_ota.is_shim_version(fw) or not ace2_ota.flash_source_known(fw):
         return ("The unit reports firmware %s, which is not on the list of "
                 "versions this update was made for. %s" % (fw, CARD_HINT))
@@ -343,6 +409,7 @@ class AutoUpdate:
       manual_running()   (sync) a flash of the ACE firmware card is running
       staged()           (sync) path of the uploaded file, or None
       fetch_baseline()   bytes of the published 1.1.61O baseline
+      fetch_pro()        bytes of the published ACE Pro community image
       stage(name, data)  (sync) put a file in the staging slot -> upload id
       flash(p, guard, progress)
                          the card's flash path; returns its status dict
@@ -379,14 +446,21 @@ class AutoUpdate:
         self.status["pct"] = pct
 
     # -- the stock file ---------------------------------------------------
-    def _cache(self) -> str:
-        return os.path.join(self.io.data_dir, "acefw", STOCK_FILE)
+    def _cache(self, name: str = STOCK_FILE) -> str:
+        return os.path.join(self.io.data_dir, "acefw", name)
 
     def keep_stock(self, data: bytes) -> None:
         """Keep a checked stock image: the way back without a download."""
         try:
             check_image(data, STOCK, "The stock file")
-            path = self._cache()
+        except Exception as e:
+            _log.warning("acefw auto: stock copy not kept: %s", e)
+            return
+        self._keep(self._cache(), data)
+
+    @staticmethod
+    def _keep(path: str, data: bytes) -> None:
+        try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".new"
             with open(tmp, "wb") as f:
@@ -395,7 +469,26 @@ class AutoUpdate:
                 os.fsync(f.fileno())
             os.replace(tmp, path)
         except Exception as e:
-            _log.warning("acefw auto: stock copy not kept: %s", e)
+            _log.warning("acefw auto: %s not kept: %s", path, e)
+
+    def _local_pro(self):
+        path = self.io.staged()
+        return (read_pro(path) if path else None) \
+            or read_pro(self._cache(PRO_FILE))
+
+    async def _prepare_pro(self) -> bytes:
+        """The checked ACE Pro image: upload, kept copy or download."""
+        data = await asyncio.to_thread(self._local_pro)
+        if data is not None:
+            return data
+        try:
+            self._say(msg="Downloading the ACE Pro firmware from GitHub.")
+            data = check_pro(await self.io.fetch_pro())
+        except Exception as e:
+            raise AutoError("The firmware file could not be prepared: %s %s"
+                            % (str(e).rstrip(". ") + ".", PRO_FILE_HINT))
+        await asyncio.to_thread(self._keep, self._cache(PRO_FILE), data)
+        return data
 
     def _local_stock(self):
         """The user's upload first, then the kept copy (checked again)."""
@@ -452,10 +545,14 @@ class AutoUpdate:
         if why:
             return "unsupported", why
         fw = _norm(unit.get("firmware"))
-        if fw == OPEN:
+        if fw == (PRO_OPEN if is_pro(unit) else OPEN):
             return "current", ""
         busy = blocked or unit_blocker(unit)
-        if _nums(fw) > _nums(OPEN):
+        if is_pro(unit) and fw not in PRO_FROM:
+            return "newer", busy or (
+                "This unit already has community firmware (%s) that reads "
+                "the tags of other brands. It stays as it is." % fw)
+        if not is_pro(unit) and _nums(fw) > _nums(OPEN):
             return "newer", busy
         return ("busy", busy) if busy else ("can_update", "")
 
@@ -470,20 +567,25 @@ class AutoUpdate:
             if not u.get("connected") and not u.get("unit_key"):
                 continue                                # a free place
             state, why = self._describe(u, blocked)
+            pro = is_pro(u)
             units.append({"ace": int(u["idx"]), "number": int(u["idx"]) + base,
+                          "kind": "acepro" if pro else "ace2",
+                          "target": PRO_OPEN if pro else OPEN,
                           "name": u.get("unit_name") or "",
                           "model": u.get("model") or "",
                           "firmware": u.get("firmware") or "",
                           "unit_key": u.get("unit_key") or "",
                           "state": state, "reason": why})
         ready = await asyncio.to_thread(self._local_stock) is not None
+        pro_ready = await asyncio.to_thread(self._local_pro) is not None
         note = blocked
-        if not note and not ready:
+        if not note and not ready and any(u["kind"] == "ace2" for u in units):
             note = ("The first update downloads the ACE2-Open baseline from "
                     "GitHub, so the printer needs an internet connection. "
                     "An uploaded stock 1.1.31 file is used instead when "
                     "there is one.")
         return {"target": OPEN, "stock": STOCK, "source_ready": ready,
+                "pro_ready": pro_ready,
                 "running": self.running, "units": units, "note": note}
 
     # -- start --------------------------------------------------------------
@@ -539,14 +641,22 @@ class AutoUpdate:
                 why = unit_blocker(unit)
                 if why:
                     raise AutoError("Unit %d: %s" % (ace + base, why))
+                pro = is_pro(unit)
+                if pro and target == STOCK:
+                    raise AutoError(
+                        "Unit %d is an ACE Pro. Its original firmware goes "
+                        "back with your own file: open Devices and press "
+                        "Update firmware on the card of this unit."
+                        % (ace + base))
                 if keys is not None and shown is None:
                     raise AutoError("keys must name the unit_key of each "
                                     "unit.", 400)
                 chosen.append({"ace": ace, "number": ace + base,
-                               "key": unit["unit_key"]})
+                               "key": unit["unit_key"], "pro": pro,
+                               "target": PRO_OPEN if pro else target})
             self.status = dict(self._blank(), state="preparing",
                                ace=chosen[0]["ace"], total=len(chosen),
-                               target=target, dry_run=dry,
+                               target=chosen[0]["target"], dry_run=dry,
                                msg="Checking the firmware file.")
             self._task = asyncio.create_task(self._run(chosen, target, dry))
         except BaseException:
@@ -564,13 +674,22 @@ class AutoUpdate:
         self._inside.set(True)
         st, current = self.status, None
         try:
-            stock = await self._prepare(target)
-            upload = await asyncio.to_thread(self.io.stage, STOCK_FILE, stock)
+            # Every file of the run is ready before the first unit is touched.
+            files = {}
+            for pro in dict.fromkeys(u["pro"] for u in chosen):
+                files[pro] = await (self._prepare_pro() if pro
+                                    else self._prepare(target))
+            staged = upload = None
             for n, unit in enumerate(chosen):
+                if unit["pro"] is not staged:
+                    staged = unit["pro"]
+                    upload = await asyncio.to_thread(
+                        self.io.stage, PRO_FILE if staged else STOCK_FILE,
+                        files[staged])
                 current = {"ace": unit["ace"], "ok": False, "from": "",
                            "to": None, "msg": ""}
-                st.update(ace=unit["ace"], index=n + 1)
-                await self._one(unit, target, dry, upload, current)
+                st.update(ace=unit["ace"], index=n + 1, target=unit["target"])
+                await self._one(unit, unit["target"], dry, upload, current)
                 st["results"].append(current)
                 current = None
             self._say("done", "The test run passed. Nothing was written."
@@ -615,6 +734,8 @@ class AutoUpdate:
                     why, limit = "The unit is offline.", self.OFFLINE_S
                 else:
                     bad = unit_unsupported(entry) or firmware_unsupported(entry)
+                    if is_pro(entry) != unit["pro"]:
+                        bad = "Another model is connected at this place."
                     if bad:
                         raise AutoError(bad)
                     if entry.get("auto_dry_running") or str(
@@ -648,7 +769,11 @@ class AutoUpdate:
             res.update(ok=True, to=target,
                        msg="Already on %s. Nothing was written." % target)
             return
-        want = ace2_ota.KNOWN_FIRMWARE[target]["md5"]
+        if unit["pro"]:
+            import ace1_flash
+            want = ace1_flash.KNOWN_FIRMWARE[PRO_IMAGE]["md5"]
+        else:
+            want = ace2_ota.KNOWN_FIRMWARE[target]["md5"]
         wrote = False
 
         def progress(pct, msg):
@@ -660,7 +785,8 @@ class AutoUpdate:
             """Runs with the port released, right before the flasher."""
             if fw is None or fw.image_md5 != want:
                 raise AutoError("The staged firmware file is not the checked "
-                                "one. " + OWN_FILE_HINT)
+                                "one. " + (PRO_FILE_HINT if unit["pro"]
+                                           else OWN_FILE_HINT))
             snap = await self._snap()
             why = print_blocker(snap.get("raw")) \
                 or action_blocker(snap, moving=False)
@@ -669,19 +795,27 @@ class AutoUpdate:
             if self._same(snap, unit).get("serial_path") != port:
                 raise AutoError("The port of the unit changed. Nothing was "
                                 "written to it.")
-            await asyncio.to_thread(confirm_unit, port, unit["key"])
+            if unit["pro"]:
+                await asyncio.to_thread(confirm_pro, port, res["from"])
+            else:
+                await asyncio.to_thread(confirm_unit, port, unit["key"])
 
         self._say("flashing", "Releasing the unit.")
         p = {"ace": unit["ace"], "version": STOCK, "upload_id": upload,
              "md5": ace2_ota.KNOWN_FIRMWARE[STOCK]["md5"], "dry_run": dry}
-        if target == OPEN:
+        if unit["pro"]:
+            p.update(version=PRO_IMAGE, md5=want)
+        elif target == OPEN:
             p.update(patch_to_open=True, patch_target=OPEN)
         done = await self.io.flash(p, guard, progress)
         r = done.get("result") or {}
         if done.get("error"):
             # The flasher sets a percentage right before its first update
             # frame and a failed flash leaves it there.
-            wrote = wrote or (done.get("pct") is not None and not dry)
+            # A result without "skipped" means that the file was sent, also
+            # when no progress was seen here.
+            wrote = wrote or (not dry and (done.get("pct") is not None or (
+                bool(r) and not r.get("skipped"))))
             why = re.sub(r"\s*For more information check: \S+", "",
                          str(done["error"])).rstrip(". ") + "."
             if r.get("verified"):
@@ -703,7 +837,8 @@ class AutoUpdate:
                        msg="Test run passed. Nothing was written.")
             return
         if not r.get("skipped"):
-            if not r.get("verified"):
+            if not r.get("verified") or (
+                    unit["pro"] and _norm(r.get("new")) != target):
                 raise AutoError("The file was written, but the unit did not "
                                 "report %s. Leave it powered and look at its "
                                 "card under Devices." % target)

@@ -256,7 +256,7 @@
       "acefw_gen1": "Gen 1 (ACE Pro)",
       "acefw_gen1_unknown": "Diese Datei passt zu keinem getesteten Gen-1-Image (md5) - flashen nicht moeglich. Ein Dry Run geht trotzdem.",
       "acefw_gen1_intro": "Gen-1-Geräte (ACE Pro) werden über den IAP-Bootloader geflasht: reine .bin-Images, kein .swu-Passwort, kein ACE2-Open-Patch. MultiAce Pro liefert keine Firmware mit und verlinkt keine - das OpenCubic-CFW- oder das Stock-Image selbst bereitstellen. Rollback = das Stock-Image über dieselbe Karte flashen.",
-      "acefw_gen1_note": "Niemals über /etc/init.d/S60klipper start|restart flashen - dieser Pfad führt den Update-Check des Druckers aus und flasht die Stock-Firmware über das CFW. Der serielle Port wird von Klipper für den Flash freigegeben und danach automatisch wieder übernommen.",
+      "acefw_gen1_note": "Das ist Community-Firmware oder deine eigene Datei. Vor dem Schreiben werden die Prüfsummen verglichen. Der Bootloader wird nicht überschrieben. Starte den Drucker während des Schreibens nicht neu.",
       "acefw_gen2": "Gen 2 (ACE 2 Pro)",
       "acefw_ace2k": "ace2k",
       "acefw_ace2k_intro": "Flasht mit dem ace2k-Flasher {v} von tobecwb: ein ace2k-Image auf eine ACE 2 Pro, oder die Werksfirmware zurück auf eine Einheit mit ace2k. Vor dem ersten Schreiben sichert er die Werkskalibrierung der Einheit.",
@@ -1365,8 +1365,8 @@
       "independent": "Unabhängiges Projekt. Nicht verbunden mit Snapmaker, Anycubic oder Bambu Lab und nicht von ihnen unterstützt."
     },
     "fw": {
-      "title": "Firmware der ACE 2 Pro",
-      "intro": "Installiert ACE2-Open {target}. Damit liest die ACE 2 Pro Tags von Bambu Lab. Alle Einheiten, die es brauchen, werden nacheinander aktualisiert.",
+      "title": "ACE-Firmware",
+      "intro": "Installiert ACE2-Open {target}. Damit liest die ACE 2 Pro Tags von Bambu Lab. Alle ACE 2 Pro, die es brauchen, werden nacheinander aktualisiert.",
       "update": "ACE-Firmware aktualisieren",
       "again": "Erneut prüfen",
       "state_current": "Aktuell",
@@ -1376,7 +1376,7 @@
       "state_offline": "Nicht verbunden",
       "state_busy": "Beschäftigt",
       "hint_newer": "Diese Einheit hat schon eine neuere Version und bleibt, wie sie ist.",
-      "hint_unsupported": "Dieses Update ist nur für die ACE 2 Pro. Diese Einheit behält ihre Firmware.",
+      "hint_unsupported": "Dieses Update passt nicht zu dieser Einheit. Sie behält ihre Firmware.",
       "hint_offline": "Strom und USB-Kabel dieser Einheit prüfen, dann \"Erneut prüfen\" wählen.",
       "hint_busy": "Möglich, sobald der Druck oder die Filament-Aktion beendet ist.",
       "queued": "Wartet",
@@ -1389,7 +1389,7 @@
       "keep_on": "Drucker und ACE-Einheiten eingeschaltet und verbunden lassen.",
       "finished": "Fertig. Die Einheiten sind einsatzbereit.",
       "stopped": "Das Update wurde gestoppt. Die übrigen Einheiten wurden nicht verändert.",
-      "all_current": "Alle ACE 2 Pro sind aktuell.",
+      "all_current": "Alle Einheiten sind aktuell.",
       "confirm_title": "ACE-Firmware aktualisieren?",
       "confirm_what": "{units}: Firmware {target} wird installiert.",
       "confirm_time": "Das dauert etwa {n} Minuten.",
@@ -1402,7 +1402,12 @@
       "back_title": "Zurück zur Original-Firmware?",
       "confirm_back": "{units}: Die originale Anycubic-Firmware {target} wird installiert. Die Einheit kann danach keine Tags von Bambu Lab mehr lesen.",
       "confirm_risk_back": "Das geschieht auf eigene Gefahr. Nach einer unterbrochenen Installation funktioniert die Einheit möglicherweise nicht, bis die Firmware erneut installiert wird. In seltenen Fällen kann die Einheit dauerhaft unbrauchbar bleiben.",
-      "back_ok": "Original installieren"
+      "back_ok": "Original installieren",
+      "install_acepro": "Tag-Lesen installieren",
+      "hint_acepro": "Mit Community-Firmware liest diese ACE Pro auch die Tags von Bambu Lab, TigerTag und OpenSpool.",
+      "hint_acepro_other": "Diese Einheit hat schon Community-Firmware, die Tags anderer Marken liest. Sie bleibt, wie sie ist.",
+      "confirm_risk_acepro": "Das ist Community-Firmware: OpenCubic von Jupsi mit Ergänzungen von Godless50, nicht von Anycubic hergestellt oder unterstützt. Wir haben diese Installation nicht an einer eigenen ACE Pro getestet. Zurück zur Original-Firmware geht es nur mit einer eigenen Datei. Die Installation erfolgt auf eigene Gefahr. Nach einem unterbrochenen Update funktioniert die Einheit möglicherweise nicht, bis die Firmware erneut installiert wird. In seltenen Fällen kann die Einheit dauerhaft unbrauchbar bleiben.",
+      "state_acepro_other": "Community-Firmware installiert"
     },
     "tags": {
       "codes": "Tag-Kennungen",

@@ -255,7 +255,7 @@
       "acefw_gen1": "Gen 1 (ACE Pro)",
       "acefw_gen1_unknown": "This file matches no tested Gen 1 image (md5) - it cannot be flashed. A dry run still works.",
       "acefw_gen1_intro": "Gen 1 (ACE Pro) flashes use the unit's IAP bootloader: raw .bin images, no .swu password and no ACE2-Open patch. MultiAce Pro ships no firmware and links to none - supply the OpenCubic CFW or the stock image yourself. Rollback = flash the stock image through this same card.",
-      "acefw_gen1_note": "Never flash via /etc/init.d/S60klipper start|restart - that path runs the printer's own update check and re-flashes the stock image over the CFW. The serial port is released from Klipper for the flash and handed back automatically.",
+      "acefw_gen1_note": "This is community firmware or your own file. Checksums are compared before anything is written. The bootloader is not overwritten. Do not restart the printer while it is being written.",
       "acefw_gen2": "Gen 2 (ACE 2 Pro)",
       "acefw_ace2k": "ace2k",
       "acefw_ace2k_intro": "Flashes with the ace2k flasher {v} by tobecwb: an ace2k image onto an ACE 2 Pro, or the factory firmware back onto a unit that runs ace2k. Before the first write it saves the unit's factory calibration.",
@@ -1364,8 +1364,8 @@
       "independent": "Independent project. Not affiliated with or endorsed by Snapmaker, Anycubic or Bambu Lab."
     },
     "fw": {
-      "title": "ACE 2 Pro firmware",
-      "intro": "Installs ACE2-Open {target}, which lets the ACE 2 Pro read Bambu Lab tags. All units that need it are updated, one after another.",
+      "title": "ACE firmware",
+      "intro": "Installs ACE2-Open {target}, which lets the ACE 2 Pro read Bambu Lab tags. All ACE 2 Pro units that need it are updated, one after another.",
       "update": "Update ACE firmware",
       "again": "Check again",
       "state_current": "Up to date",
@@ -1375,7 +1375,7 @@
       "state_offline": "Not connected",
       "state_busy": "Busy",
       "hint_newer": "This unit already has a newer version and stays as it is.",
-      "hint_unsupported": "This update is only for the ACE 2 Pro. This unit keeps its firmware.",
+      "hint_unsupported": "This update does not fit this unit. It keeps its firmware.",
       "hint_offline": "Check the power and the USB cable of this unit, then select \"Check again\".",
       "hint_busy": "Possible when the print or filament action has finished.",
       "queued": "Waiting",
@@ -1388,7 +1388,7 @@
       "keep_on": "Keep the printer and the ACE units switched on and connected.",
       "finished": "Finished. The units are ready to use.",
       "stopped": "The update stopped. The remaining units were not changed.",
-      "all_current": "All ACE 2 Pro units are up to date.",
+      "all_current": "All units are up to date.",
       "confirm_title": "Update ACE firmware?",
       "confirm_what": "{units}: firmware {target} will be installed.",
       "confirm_time": "This takes about {n} minutes.",
@@ -1401,7 +1401,12 @@
       "back_title": "Go back to the original firmware?",
       "confirm_back": "{units}: the original Anycubic firmware {target} will be installed. The unit can then no longer read Bambu Lab tags.",
       "confirm_risk_back": "You do this at your own risk. After an interrupted installation the unit may stop working until the firmware is installed again. In rare cases the unit can stay unusable for good.",
-      "back_ok": "Install original"
+      "back_ok": "Install original",
+      "install_acepro": "Install tag reading",
+      "hint_acepro": "With community firmware this ACE Pro also reads the tags of Bambu Lab, TigerTag and OpenSpool.",
+      "hint_acepro_other": "This unit already has community firmware that reads the tags of other brands. It stays as it is.",
+      "confirm_risk_acepro": "This is community firmware: OpenCubic by Jupsi with additions by Godless50, not made or supported by Anycubic. We have not tested this installation on an ACE Pro of our own. The original firmware goes back only with a file that you supply. You install it at your own risk. After an interrupted update the unit may stop working until the firmware is installed again. In rare cases the unit can stay unusable for good.",
+      "state_acepro_other": "Community firmware installed"
     },
     "tags": {
       "codes": "Tag codes",

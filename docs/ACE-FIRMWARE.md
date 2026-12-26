@@ -2,7 +2,7 @@
 
 **You do not need a separate step for this.** The [install line](../README.md#install) already puts this firmware on every connected ACE 2 Pro when you answer `y`. Use this page to read about the risk, to update a unit by itself, or to go back.
 
-This page is about the firmware inside the **ACE 2 Pro**. The firmware of the printer is described in [U1 firmware](U1-FIRMWARE.md).
+This page is about the firmware inside the **ACE 2 Pro**. The first ACE Pro has [its own part](#ace-pro-first-generation) below. The firmware of the printer is described in [U1 firmware](U1-FIRMWARE.md).
 
 - [Do you need it?](#do-you-need-it)
 - [Before you start](#before-you-start)
@@ -12,6 +12,7 @@ This page is about the firmware inside the **ACE 2 Pro**. The firmware of the pr
 - [Go back to Anycubic's firmware](#go-back-to-anycubics-firmware)
 - [Use your own firmware file](#use-your-own-firmware-file)
 - [When something goes wrong](#when-something-goes-wrong)
+- [ACE Pro (first generation)](#ace-pro-first-generation)
 - [Other units](#other-units)
 
 ## Do you need it?
@@ -45,7 +46,7 @@ A unit with Anycubic's newer version 1.1.34 can be updated as well. The way back
 ## Update in the page
 
 1. Open the page and go to **Devices**. On a phone, tap **Config** first.
-2. The card **ACE 2 Pro firmware** lists your units and their state.
+2. The card **ACE firmware** lists your units and their state.
 3. Press **Update ACE firmware**, read the text and press **Update now**.
 4. Wait until the card says **Finished. The units are ready to use.** The page allows about two minutes per unit. That is an estimate, not a measured time.
 
@@ -56,7 +57,8 @@ All units that need the update are done one after another. You can close the pag
 | Up to date | The unit runs ACE2-Open 1.1.60O. |
 | Update available | The unit can be updated. |
 | Newer version installed | The unit stays as it is. |
-| Not supported | Not an ACE 2 Pro, or a firmware that this update does not know. |
+| Community firmware installed | An ACE Pro that already reads tags of other brands. It stays as it is. |
+| Not supported | A unit or a firmware that this update does not know. |
 | Not connected | Check power and USB cable, then press **Check again**. |
 | Busy | A print, a filament action or the dryer is running. |
 
@@ -79,7 +81,7 @@ python3 /home/lava/multiace_web/tools/ace_firmware.py --update
 |---|---|
 | `--list` | Shows the units. This is also what happens without an option. |
 | `--update` | Installs ACE2-Open on every ACE 2 Pro that can take it. |
-| `--update --ace 2` | Only unit 2. Repeat `--ace` for more units. The numbers are the ones in the list. |
+| `--update --ace 2` | Only unit 2. An ACE Pro of the first generation is updated only this way. Repeat `--ace` for more units. The numbers are the ones in the list. |
 | `--stock --ace 1` | Puts Anycubic's stock firmware back on unit 1. |
 | `--dry-run` | Test run together with `--update` or `--stock`. Writes nothing. |
 | `--file FILE` | Uses your own stock 1.1.31 file, a `.bin` or a `.swu` without a password. |
@@ -109,7 +111,7 @@ We do not host or link to Anycubic's firmware. The update prepares the file on y
 
 ## Go back to Anycubic's firmware
 
-In the page: **Devices**, **ACE 2 Pro firmware**, **Go back to the original firmware**, choose the unit, then **Install original**.
+In the page: **Devices**, **ACE firmware**, **Go back to the original firmware**, choose the unit, then **Install original**.
 
 On the command line, for unit 1:
 
@@ -128,7 +130,7 @@ If the printer has no internet access, or the download fails, you can use Anycub
 1. Open **Devices** and press **Update firmware** on the card of the unit.
 2. Under **Firmware source**, choose **Local firmware file**.
 3. Press **Choose file** and select the file. If it is a locked `.swu`, enter its password and press **Check file**. We cannot give you this password.
-4. Do not press **Flash…** there. Go back to the card **ACE 2 Pro firmware** and press **Update ACE firmware**.
+4. Do not press **Flash…** there. Go back to the card **ACE firmware** and press **Update ACE firmware**.
 
 The same place also offers the single steps for experts, such as **Dry run** and the choice between **Anycubic Stock** and **ACE2-Open**. They are described in [ACE2_FLASH.md](../multiace/docs/ACE2_FLASH.md).
 
@@ -144,7 +146,6 @@ The bootloader of the unit is not overwritten, so in most cases the firmware can
 | "The printer did not answer." or "release not confirmed by the printer" | Nothing was written. Try again. If the unit stays disconnected, restart Klipper. |
 | "The unit did not confirm its serial number. Nothing was written." | Switch the unit off and on, wait a minute and try again. Check the cable. |
 | "More than one ACE 2 Pro answers on this cable (daisy chain). ..." | Nothing was written. Connect the unit alone on its cable, switch the daisy chain off and restart the firmware. |
-| "This is an ACE Pro (Gen 1). ACE2-Open is only for the ACE 2 Pro." | The unit keeps its firmware. |
 | "This unit runs ace2k. Flash the stock firmware 1.1.31 first." | See [ACE2_FLASH.md](../multiace/docs/ACE2_FLASH.md). |
 | "The firmware ... was written and checked, but the unit did not reconnect. ..." | Leave the unit powered for two minutes, then switch it off and on. |
 | The update stopped while writing | Leave the unit powered and do not restart the printer. Press **Update firmware** on the card of the unit and install the firmware from there. |
@@ -184,12 +185,51 @@ The bootloader of the unit is not overwritten, so in most cases the firmware can
    /etc/init.d/S60klipper start
    ```
 
-If an ACE Pro (first generation) with community firmware is connected, starting Klipper this way can put its stock firmware back, see [GEN1_FLASH.md](../multiace/docs/GEN1_FLASH.md#traps-keep-these-documented).
-
 This way comes from the [multiACE guide](../multiace/docs/ACE2_FLASH.md#if-something-goes-wrong). We checked that the flasher accepts the stock file with this command, but we have not used it on a unit. The risk that a unit stays unusable cannot be ruled out.
+
+## ACE Pro (first generation)
+
+With Anycubic's firmware, the first ACE Pro reads only Anycubic's own tags. With community firmware it also reads tags of other brands, by itself, when you insert a spool. The material and the colour then appear in the slot.
+
+| | Stock 1.3.863 (Anycubic) | CV1.3.871 (community) |
+|---|---|---|
+| Load, unload, swap, dry | yes | yes |
+| Read Anycubic tags | yes | yes |
+| Read Bambu Lab, TigerTag and OpenSpool tags | no | yes, reported on real units |
+| Read Elegoo and OpenPrintTag tags | no | in the firmware, no report yet |
+| Card number of the spool | no | only on request, with a slow read of about a minute |
+
+> [!IMPORTANT]
+> We do not own a first ACE Pro. We tested this installation only in a simulation, with the real firmware file. The makers of [multiACE](https://github.com/decay71/multiACE) report that the same file and the same flasher worked on their ACE Pro units, there and back.
+
+CV1.3.871 is [OpenCubic](https://github.com/Jupsi/OpenCubic) by Jupsi with [additions by Godless50](https://github.com/Godless50/ACE-PRO-v1.-NFC-UID). Anycubic does not make or support it, and installing it may end the warranty of the unit. You install it at your own risk. In rare cases a unit can stay unusable for good.
+
+**Install it.** Read [Before you start](#before-you-start) first. Then open **Devices**. In the card **ACE firmware**, press **Install tag reading** in the row of the unit. On the command line, for unit 1:
+
+```sh
+python3 /home/lava/multiace_web/tools/ace_firmware.py --update --ace 1
+```
+
+The button **Update ACE firmware** and the install line never change an ACE Pro.
+
+**What it does.** The printer downloads `ACE_V1.3.863_tunnel_ops.bin` from Godless50's repository and checks the size and the checksums. If the file differs, nothing is written. It installs over the versions 1.3.856 and 1.3.863. An ACE Pro has no serial number that we can read, so the update compares the USB socket, the model and the version. Do not swap cables while it runs.
+
+| Image | Size in bytes | MD5 |
+|---|---|---|
+| CV1.3.871, `ACE_V1.3.863_tunnel_ops.bin` | 114632 | `219df3df77f7c7e1e15a79d580a2379e` |
+| Stock 1.3.863, `ACE_V1.3.863_20250518.bin` | 105652 | `dcd04589dcadd5b4feab66d33e772531` |
+
+**Good to know**
+
+- Slots 1 and 2 share one antenna, and so do slots 3 and 4. If a slot shows the wrong spool, take the other spool of the pair out and insert this one again.
+- Two spools of the same kind cannot be told apart, because the unit does not report the number of the card.
+- Writing tags is not possible with this unit.
+
+**Go back.** We do not host or link to Anycubic's firmware. You need your own copy of `ACE_V1.3.863_20250518.bin`. Open **Devices**, press **Update firmware** on the card of the unit, choose **Local firmware file**, select the file and press **Flash…**.
+
+**When it stopped while writing.** Leave the unit powered. The bootloader is not overwritten. Press **Update firmware** on the card of the unit, choose **OpenCubic** and the version, and press **Flash…**. More about the flasher: [GEN1_FLASH.md](../multiace/docs/GEN1_FLASH.md).
 
 ## Other units
 
-- **ACE Pro (first generation):** ACE2-Open does not fit. multiACE can flash community firmware on this unit, see [GEN1_FLASH.md](../multiace/docs/GEN1_FLASH.md).
 - **ace2k** is another community firmware for the ACE 2 Pro, by tobecwb. It has its own driver, see [ACE2_FLASH.md](../multiace/docs/ACE2_FLASH.md).
 - **Creality CFS Nano:** no firmware update from here.

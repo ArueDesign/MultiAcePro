@@ -255,7 +255,7 @@
       "acefw_gen1": "1. Nesil (ACE Pro)",
       "acefw_gen1_unknown": "Bu dosya test edilmiş bir 1. nesil imajla (MD5) eşleşmiyor; yüklenemez. Deneme çalıştırması yapılabilir.",
       "acefw_gen1_intro": "1. nesil (ACE Pro) güncellemeleri cihazın IAP önyükleyicisiyle yapılır: ham .bin imajları kullanılır, .swu parolası veya ACE2-Open yaması gerekmez. MultiAce Pro firmware içermez veya bağlantı sağlamaz; OpenCubic CFW ya da orijinal imajı kendiniz temin edin. Geri dönüş için aynı karttan orijinal imajı yükleyin.",
-      "acefw_gen1_note": "/etc/init.d/S60klipper start veya restart komutuyla yükleme yapmayın; bu yol yazıcının güncelleme kontrolünü çalıştırır ve CFW'nin üzerine orijinal imajı yeniden yazar. Yükleme sırasında seri port Klipper'dan ayrılır ve sonra otomatik geri verilir.",
+      "acefw_gen1_note": "Bu, topluluk ürün yazılımı veya kendi dosyanızdır. Yazmadan önce sağlama toplamları karşılaştırılır. Önyükleyicinin üzerine yazılmaz. Yazma sırasında yazıcıyı yeniden başlatmayın.",
       "acefw_gen2": "2. Nesil (ACE 2 Pro)",
       "acefw_ace2k": "ace2k",
       "acefw_ace2k_intro": "tobecwb tarafından geliştirilen ace2k {v} yükleyicisiyle ACE 2 Pro'ya ace2k imajı veya ace2k çalışan cihaza fabrika firmware'i yüklenir. İlk yazmadan önce cihazın fabrika kalibrasyonu yedeklenir.",
@@ -1350,8 +1350,8 @@
       "independent": "Bağımsız bir projedir. Snapmaker, Anycubic veya Bambu Lab ile bağlantılı değildir ve onlar tarafından onaylanmamıştır."
     },
     "fw": {
-      "title": "ACE 2 Pro ürün yazılımı",
-      "intro": "ACE2-Open {target} sürümünü kurar. Böylece ACE 2 Pro, Bambu Lab etiketlerini okuyabilir. Gereken tüm üniteler sırayla güncellenir.",
+      "title": "ACE ürün yazılımı",
+      "intro": "ACE2-Open {target} sürümünü yükler; ACE 2 Pro bununla Bambu Lab etiketlerini okuyabilir. Gereken tüm ACE 2 Pro üniteleri sırayla güncellenir.",
       "update": "ACE yazılımını güncelle",
       "again": "Yeniden denetle",
       "state_current": "Güncel",
@@ -1361,7 +1361,7 @@
       "state_offline": "Bağlı değil",
       "state_busy": "Meşgul",
       "hint_newer": "Bu ünitede zaten daha yeni bir sürüm var, olduğu gibi kalır.",
-      "hint_unsupported": "Bu güncelleme yalnızca ACE 2 Pro içindir. Bu ünite kendi yazılımını korur.",
+      "hint_unsupported": "Bu güncelleme bu üniteye uymuyor. Ünite mevcut ürün yazılımını korur.",
       "hint_offline": "Bu ünitenin güç ve USB kablosunu denetleyin, sonra \"Yeniden denetle\"yi seçin.",
       "hint_busy": "Baskı veya filament işlemi bittiğinde yapılabilir.",
       "queued": "Bekliyor",
@@ -1374,7 +1374,7 @@
       "keep_on": "Yazıcıyı ve ACE ünitelerini açık ve bağlı tutun.",
       "finished": "Tamamlandı. Üniteler kullanıma hazır.",
       "stopped": "Güncelleme durdu. Kalan üniteler değiştirilmedi.",
-      "all_current": "Tüm ACE 2 Pro üniteleri güncel.",
+      "all_current": "Tüm üniteler güncel.",
       "confirm_title": "ACE yazılımı güncellensin mi?",
       "confirm_what": "{units}: {target} sürümü kurulacak.",
       "confirm_time": "Bu işlem yaklaşık {n} dakika sürer.",
@@ -1387,7 +1387,12 @@
       "back_title": "Orijinal yazılıma dönülsün mü?",
       "confirm_back": "{units}: orijinal Anycubic yazılımı {target} kurulacak. Ünite bundan sonra Bambu Lab etiketlerini okuyamaz.",
       "confirm_risk_back": "Bu işlemin riski size aittir. Yarıda kalan bir kurulumdan sonra ünite, yazılım yeniden kurulana kadar çalışmayabilir. Nadir durumlarda ünite kalıcı olarak kullanılamaz hale gelebilir.",
-      "back_ok": "Orijinali kur"
+      "back_ok": "Orijinali kur",
+      "install_acepro": "Etiket okumayı yükle",
+      "state_acepro_other": "Topluluk ürün yazılımı yüklü",
+      "hint_acepro": "Topluluk ürün yazılımıyla bu ACE Pro; Bambu Lab, TigerTag ve OpenSpool etiketlerini de okur.",
+      "hint_acepro_other": "Bu ünitede diğer markaların etiketlerini okuyan bir topluluk ürün yazılımı zaten var. Olduğu gibi kalır.",
+      "confirm_risk_acepro": "Bu bir topluluk ürün yazılımıdır: Jupsi'nin OpenCubic yazılımı ve Godless50'nin ekleri. Anycubic tarafından yapılmamıştır ve desteklenmez. Bu yüklemeyi kendi ACE Pro ünitemizde denemedik. Orijinal yazılıma yalnızca sizin sağlayacağınız bir dosyayla dönülebilir. Yükleme riski size aittir. Yarıda kalan bir güncellemeden sonra ünite, yazılım yeniden yüklenene kadar çalışmayabilir. Nadir durumlarda ünite kalıcı olarak kullanılamaz hale gelebilir."
     },
     "tags": {
       "codes": "Etiket kodları",

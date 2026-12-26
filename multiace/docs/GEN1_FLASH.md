@@ -54,7 +54,9 @@ sequence, but nothing on the wire:
 
 ## Traps (keep these documented)
 
-* **Never flash via `/etc/init.d/S60klipper start|restart`.** That path
+* **Not on the Snapmaker U1, but on Anycubic's Kobra system: never flash
+  via `/etc/init.d/S60klipper start|restart`.** The U1's script checks only
+  the printer's own boards (read on 2.1.2-paxx12-25). On the Kobra that path
   runs the printer's own update check and re-flashes the stock ACE
   firmware over a modified image (observed on hardware: the device went
   back to `V1.3.863` and `/tmp` was wiped). Use the web card, and a
@@ -91,12 +93,9 @@ result, verify on hardware, then add the entry - and only then fill its
 
 ## Open items for the bench
 
-* The Gen-1 entries carry `"tested": ""` on purpose - the PR adds the
-  images with their source lines, but no multiACE hardware has flashed
-  them through this transport yet.
-* The reporter never confirmed a `856 -> 863` direct update; their unit
-  was already on 1.3.863. Whether the bootloader validates the announced
-  version against the running one is untested.
+* Done upstream: decay71 reports `V1.3.856 -> CV1.3.871` (2026-09-29) and
+  `CV1.3.871 -> V1.3.863` (2026-10-03) on real units with this flasher.
+  MultiAce Pro's one-step update around it was run in simulation only.
 * `get_status` as the Gen-1 application probe is inferred from the bench
   flasher's post-flash polling, not from bootloader/app research like the
   ACE 2's `ace_app_alive`. A unit that answers `get_info` but no

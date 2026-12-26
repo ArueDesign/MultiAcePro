@@ -3260,6 +3260,7 @@ const __maApp = createApp({
     // is picked by the uploaded file, which carries its version.
     const acefwAce2k = ref({versions: [], flasher: null});
     const acefwOpenReleases = ref([]);
+    const acefwProReleases = ref([]);
     async function acefwLoadVersions() {
       try {
         const r = await fetch(`${API}/acefw/versions`);
@@ -3267,6 +3268,7 @@ const __maApp = createApp({
         acefwVersions.value = b.versions || [];
         acefwGen1Versions.value = b.gen1_versions || [];
         acefwOpenReleases.value = b.open_releases || [];
+        acefwProReleases.value = b.pro_releases || [];
         acefwAce2k.value = {versions: b.ace2k_versions || [],
                             flasher: b.ace2k_flasher || null};
         acefwPatchTarget.value = b.patch_target || "";
@@ -3284,7 +3286,8 @@ const __maApp = createApp({
     const acefwDownloads = computed(() =>
       (acefwAce2k.value.versions || []).filter(v => v.download));
     const acefwProjects = computed(() => {
-      if (acefwIsV1.value) return [];
+      if (acefwIsV1.value) return acefwProReleases.value.length
+        ? [{id: "pro", name: "OpenCubic", releases: acefwProReleases.value}] : [];
       return [
         {id: "open", name: "ACE2-Open", releases: acefwOpenReleases.value,
          disabled: acefwIsAce2kUnit.value},
@@ -3305,7 +3308,7 @@ const __maApp = createApp({
       if (!version || acefwDl.busy || acefw.busy || acefw.inspecting) return;
       acefw.source = source;
       acefwRelease.value = version;
-      const endpoint = acefw.source === "open" ? "download_open" : "download_ace2k";
+      const endpoint = ({open: "download_open", pro: "download_pro"})[acefw.source] || "download_ace2k";
       acefwDl.busy = version;
       acefwClearFile();
       try {
@@ -3393,18 +3396,20 @@ const __maApp = createApp({
     }
     watch(() => tab.value === "devices" && [state.printer_state, ...(state.aces || []).map(a => `${a.idx}${a.connected}${a.firmware}`)].join(),
           (on) => { if (on && !fwRunning.value) fwLoad(); }, {immediate: true});
-    const fwUpdatable = computed(() => ((fwAuto.data || {}).units || []).filter(u => u.state === "can_update").map(u => u.ace));
+    const fwUpdatable = computed(() => ((fwAuto.data || {}).units || []).filter(u => u.state === "can_update" && u.kind !== "acepro").map(u => u.ace));
     const fwStockUnits = computed(() => ((fwAuto.data || {}).units || []).filter(u =>
-      ["current", "newer", "can_update"].includes(u.state) && u.firmware && fwVer(u.firmware) !== fwVer(fwAuto.data.stock)));
+      u.kind !== "acepro" && ["current", "newer", "can_update"].includes(u.state) && u.firmware && fwVer(u.firmware) !== fwVer(fwAuto.data.stock)));
     const fwRows = computed(() => ((fwAuto.data || {}).units || []).map(u => {
       const job = fwAuto.job || {}, run = fwRunning.value;
       const res = run || job.state === "error" || fwAuto.seen ? (job.results || []).find(x => x.ace === u.ace) : null;
       let view = u.state, text = t("ui.fw.state_" + u.state), version = fwVer(u.firmware);
       let hint = ["unsupported", "offline", "busy", "newer"].includes(u.state) ? t("ui.fw.hint_" + u.state) : "";
       // The server names the exact cause (daisy chain, dryer on). Its texts are
-      // English, so the plain cases, Gen 1 and a print, keep the translated one.
-      const gen1 = ((state.aces || []).find(a => a.idx === u.ace) || {}).flash_engine === "iap_v1";
-      if (u.reason && (u.state === "unsupported" ? !gen1 : u.state === "busy" && !isPrinting.value)) hint = u.reason;
+      // English, so a print keeps the translated one.
+      const gen1 = u.kind === "acepro";
+      if (gen1 && u.state === "can_update") hint = t("ui.fw.hint_acepro");
+      if (gen1 && u.state === "newer") { text = t("ui.fw.state_acepro_other"); hint = t("ui.fw.hint_acepro_other"); }
+      if (u.reason && (u.state === "unsupported" ? true : u.state === "busy" && !isPrinting.value)) hint = u.reason;
       let pct = null;
       if (run && job.ace === u.ace && !res) {
         view = "active"; hint = "";
@@ -3416,8 +3421,9 @@ const __maApp = createApp({
         if (res.ok && res.to) version = fwVer(res.to);
       } else if (run && (fwAuto.queue ? fwAuto.queue.includes(u.ace) : u.state === "can_update" && job.total > job.index)) {
         view = "queued"; hint = ""; text = t("ui.fw.queued");
-      } else if (u.state === "can_update") version = `${version} → ${fwVer(fwAuto.data.target)}`;
-      return {ace: u.ace, model: u.model, version, view, text, hint, pct: pct === null ? undefined : pct};
+      } else if (u.state === "can_update") version = `${version} → ${fwVer(u.target || fwAuto.data.target)}`;
+      return {ace: u.ace, model: u.model, version, view, text, hint, pct: pct === null ? undefined : pct,
+              install: gen1 && view === "can_update"};
     }));
     const fwSummary = computed(() => {
       const job = fwAuto.job || {}, units = (fwAuto.data || {}).units || [];
@@ -3429,7 +3435,7 @@ const __maApp = createApp({
         return {bad: true, text: t("ui.fw.stopped") + (last || !job.msg ? "" : " " + job.msg)};
       }
       if (fwAuto.seen && job.state === "done") return {text: t("ui.fw.finished")};
-      if (fwUpdatable.value.length) return {text: ""};
+      if (units.some(u => u.state === "can_update")) return {text: ""};
       return {text: units.some(u => u.state === "current") && !units.some(u => ["offline", "busy"].includes(u.state)) ? t("ui.fw.all_current") : ""};
     });
     async function fwStart(aces, target, keys) {
@@ -3449,20 +3455,23 @@ const __maApp = createApp({
         fwLoad();
       }
     }
-    function fwConfirm(aces, target) {
-      const d = fwAuto.data, stock = target === "stock", to = stock ? d.stock : d.target;
+    function fwConfirm(aces, target, pro) {
+      const d = fwAuto.data, stock = target === "stock";
+      const to = stock ? d.stock : (pro && (d.units.find(u => u.ace === aces[0]) || {}).target) || d.target;
       // The units as they are listed now; the server refuses when they changed places since.
       const keys = Object.fromEntries((d.units || []).filter(u => aces.includes(u.ace) && u.unit_key).map(u => [u.ace, u.unit_key]));
       const list = aces.map(a => `MMU ${dispIdx(a)}`).join(", ");
       const p = [tHtml(stock ? "ui.fw.confirm_back" : "ui.fw.confirm_what", {units: list, target: to}),
                  tHtml("ui.fw.confirm_time", {n: aces.length * 2}),
                  `<strong>${tHtml("ui.fw.confirm_power")}</strong>`];
-      if (!d.source_ready) p.push(tHtml("ui.fw.confirm_net"));
-      p.push(tHtml(stock ? "ui.fw.confirm_risk_back" : "ui.fw.confirm_risk"));
+      if (!(pro ? d.pro_ready : d.source_ready)) p.push(tHtml("ui.fw.confirm_net"));
+      p.push(tHtml(stock ? "ui.fw.confirm_risk_back" : pro ? "ui.fw.confirm_risk_acepro" : "ui.fw.confirm_risk"));
       confirm({title: t(stock ? "ui.fw.back_title" : "ui.fw.confirm_title"), message: p.join("<br><br>"),
                okLabel: t(stock ? "ui.fw.back_ok" : "ui.fw.confirm_ok"), onOk: () => fwStart(aces, target, keys)});
     }
     function fwUpdate() { if (fwUpdatable.value.length) fwConfirm(fwUpdatable.value.slice(), "open"); }
+    // The first ACE Pro is never part of the button for all units: its own row has one.
+    function fwPro(ace) { fwConfirm([ace], "open", true); }
     function fwBack(ace) { fwConfirm([ace], "stock"); }
     const acefwInput = ref(null);
     // Both generations are flashable from this card: Gen 2 through the
@@ -11102,7 +11111,7 @@ const __maApp = createApp({
       paCalibrate, paCanCalibrate, paCalibrating, paLoading, paSpoolHead, paSpoolLoadPlan,
       paSave, paDirty, paKeyValid, paValueValid, paKeyOptions, pickerPaDialog,
       spoolNewForm,
-      fwAuto, fwRunning, fwRows, fwUpdatable, fwStockUnits, fwSummary, fwLoad, fwUpdate, fwBack,
+      fwAuto, fwRunning, fwRows, fwUpdatable, fwStockUnits, fwSummary, fwLoad, fwUpdate, fwPro, fwBack,
       acefw, acefwInput, deviceRows, freeSlots, firmwareWorking, acefwActiveCandidate, acefwProgressRow, acefwStatusVisible, acefwStatusActive, acefwStatusComplete,
       acefwStatusHeading, acefwProgressPercent, toggleDeviceFirmware, acefwPickFile, acefwUpload,
       acefwDl, acefwProjects, acefwProjectId, acefwProject, acefwChooseSource, acefwDownload, acefwRelease, acefwCalibs, acefwCalibUrl,

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="style-new.css">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="arue.css?v=8bb6da973d">
+  <link rel="stylesheet" href="arue.css?v=298fa14ea5">
   <link rel="stylesheet" href="tags.css?v=036e25cc7e">
   <!-- Loading splash: visible from the first paint until app.js has the
        first printer state (hideSplash), so a reload - e.g. of a tab the
@@ -3056,7 +3056,7 @@ reboot</pre>
     <section v-show="tab==='devices'" class="nt-config-tab nt-devices-tab">
       <div class="nt-devices">
         <h3>{{ t('ui.config.devices') }}</h3>
-        <!-- The guided firmware update for all ACE 2 Pro units (/api/acefw/auto). The single-unit
+        <!-- The guided firmware update (/api/acefw/auto): all ACE 2 Pro with one button, an ACE Pro from its row. The single-unit
              controls for files and other versions stay on each device card below. -->
         <section v-if="fwAuto.data" class="fw-card" aria-labelledby="fw-title">
           <div class="fw-head">
@@ -3072,6 +3072,7 @@ reboot</pre>
               <span class="fw-model">{{ u.model }}<template v-if="u.version"> · {{ u.version }}</template></span>
               <span class="fw-state">{{ u.text }}</span>
               <p v-if="u.hint" class="fw-hint">{{ u.hint }}</p>
+              <button v-if="u.install" type="button" class="ma-btn fw-install" :disabled="fwRunning || firmwareWorking || isPrinting" @click="fwPro(u.ace)">{{ t('ui.fw.install_acepro') }}</button>
               <progress v-if="u.view === 'active'" max="100" :value="u.pct" :aria-label="'MMU ' + dispIdx(u.ace) + ' ' + u.text"></progress>
             </li>
           </ul>

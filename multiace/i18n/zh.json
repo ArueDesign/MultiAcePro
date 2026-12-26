@@ -559,8 +559,8 @@
       "independent": "独立项目，与 Snapmaker、Anycubic 或 Bambu Lab 无关联，也未获其认可。"
     },
     "fw": {
-      "title": "ACE 2 Pro 固件",
-      "intro": "安装 ACE2-Open {target}，使 ACE 2 Pro 能够读取 Bambu Lab 标签。所有需要更新的设备将依次更新。",
+      "title": "ACE 固件",
+      "intro": "安装 ACE2-Open {target}，使 ACE 2 Pro 能够读取 Bambu Lab 标签。所有需要更新的 ACE 2 Pro 将依次更新。",
       "update": "更新 ACE 固件",
       "again": "重新检查",
       "state_current": "已是最新",
@@ -570,7 +570,7 @@
       "state_offline": "未连接",
       "state_busy": "忙碌",
       "hint_newer": "此设备的版本更新，将保持不变。",
-      "hint_unsupported": "此更新仅适用于 ACE 2 Pro。此设备保留原有固件。",
+      "hint_unsupported": "此更新不适用于此设备，设备保留原有固件。",
       "hint_offline": "请检查此设备的电源和 USB 线，然后选择“重新检查”。",
       "hint_busy": "打印或耗材操作结束后即可更新。",
       "queued": "等待中",
@@ -583,7 +583,7 @@
       "keep_on": "请保持打印机和 ACE 设备通电并连接。",
       "finished": "已完成，设备可以使用。",
       "stopped": "更新已停止，其余设备未作更改。",
-      "all_current": "所有 ACE 2 Pro 均为最新版本。",
+      "all_current": "所有设备均为最新版本。",
       "confirm_title": "更新 ACE 固件？",
       "confirm_what": "{units}：将安装固件 {target}。",
       "confirm_time": "大约需要 {n} 分钟。",
@@ -596,7 +596,12 @@
       "back_title": "恢复原厂固件？",
       "confirm_back": "{units}：将安装 Anycubic 原厂固件 {target}。之后该设备无法再读取 Bambu Lab 标签。",
       "confirm_risk_back": "此操作风险由您自行承担。如果安装中断，设备可能无法工作，直到重新安装固件。在极少数情况下，设备可能永久无法使用。",
-      "back_ok": "安装原厂固件"
+      "back_ok": "安装原厂固件",
+      "install_acepro": "安装标签读取功能",
+      "hint_acepro": "安装社区固件后，这台 ACE Pro 也能读取 Bambu Lab、TigerTag 和 OpenSpool 标签。",
+      "hint_acepro_other": "此设备已安装可读取其他品牌标签的社区固件，将保持不变。",
+      "confirm_risk_acepro": "这是社区固件：Jupsi 的 OpenCubic，并包含 Godless50 的补充，并非由 Anycubic 制作或支持。我们没有在自己的 ACE Pro 上测试过此安装。恢复原厂固件需要您自己提供文件。安装风险由您自行承担。如果更新中断，设备可能无法工作，直到重新安装固件。在极少数情况下，设备可能永久无法使用。",
+      "state_acepro_other": "已安装社区固件"
     },
     "tags": {
       "codes": "标签代码",

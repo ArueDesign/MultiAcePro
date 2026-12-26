@@ -47,12 +47,14 @@ sys.path.insert(0, BACKEND)
 logging.disable(logging.CRITICAL)
 
 import httpx  # noqa: E402
+import ace1_flash as pro  # noqa: E402
 import ace2_ota as ota  # noqa: E402
 import acefw_auto as auto  # noqa: E402
 
 REAL_CLIENT = httpx.AsyncClient
 REAL_KNOWN = copy.deepcopy(ota.KNOWN_FIRMWARE)
 REAL_SPECS = dict(ota.PATCH_SPECS)
+REAL_PRO = copy.deepcopy(pro.KNOWN_FIRMWARE)
 with open(os.path.join(BACKEND, REAL_SPECS[auto.OPEN]), encoding="utf-8") as _f:
     SPEC = json.load(_f)
 
@@ -70,6 +72,7 @@ def load_main():
 
 main = load_main()
 REAL_RELEASES = dict(main._ACEFW_OPEN_RELEASES)
+REAL_PRO_URL = main._ACEFW_PRO
 
 
 # ------------------------------------------------------------------ images
@@ -93,6 +96,7 @@ def synthetic():
 
 BASELINE, STOCK = synthetic()
 OPEN, STOCKV = auto.OPEN, auto.STOCK
+PRO = bytes(random.Random(871).getrandbits(8) for _ in range(114632))
 
 
 def use_synthetic():
@@ -114,6 +118,11 @@ def use_synthetic():
     main._ACEFW_OPEN_RELEASES["v" + auto.BASELINE] = (
         "ACE2-Open-V1.1.61O-baseline.bin", len(BASELINE),
         hashlib.sha256(BASELINE).hexdigest())
+    pro.KNOWN_FIRMWARE[auto.PRO_IMAGE].update(
+        size=len(PRO), crc=pro.crc16_mcrf4xx(PRO),
+        md5=hashlib.md5(PRO).hexdigest())
+    main._ACEFW_PRO = (REAL_PRO_URL[0], len(PRO),
+                       hashlib.sha256(PRO).hexdigest())
 
 
 def use_real():
@@ -121,6 +130,8 @@ def use_real():
     ota.KNOWN_FIRMWARE.update(copy.deepcopy(REAL_KNOWN))
     ota.PATCH_SPECS.update(REAL_SPECS)
     main._ACEFW_OPEN_RELEASES.update(REAL_RELEASES)
+    pro.KNOWN_FIRMWARE.update(copy.deepcopy(REAL_PRO))
+    main._ACEFW_PRO = REAL_PRO_URL
 
 
 def real_file(name):
@@ -163,13 +174,59 @@ class Unit:
         self.flash = None
         self.writes = 0             # update frames that changed something
         self.fail_chunk = None      # (n, "reject" | "unplug")
+        self.reports = None         # another version text after the flash
         self.mute = False           # app does not run after the flash
         self.on_flash = None        # called at the first update frame
         self.key = "uid:" + "-".join("%08x" % x for x in self.uid)
 
     @property
     def shown_key(self):
-        return self.key if self.kind == "v2" else "port:usb"
+        return (self.key if self.kind == "v2"
+                else "port:" + os.path.basename(self.path))
+
+    # The first ACE Pro: JSON-RPC and 0x55 chunks in FF AA frames.
+    def handle_pro(self, payload):
+        if not self.online:
+            return None
+        if payload[0] == 0x55:
+            self.writes += 1
+            self.flash["n"] += 1
+            if self.fail_chunk and self.flash["n"] == self.fail_chunk[0]:
+                self.online = False
+                return None
+            addr = int.from_bytes(payload[1:5], "little")
+            self.flash["data"][addr] = payload[6:6 + payload[5]]
+            return None
+        q = json.loads(payload)
+        m, p = q["method"], q.get("params") or {}
+        if self.boot and m == "get_status" or self.mute and m == "get_status" \
+                and self.writes:
+            return None
+        res = {}
+        if m == "get_info":
+            res = {"model": "Anycubic Color Engine Pro",
+                   "firmware": self.firmware}
+        elif m == "iap_upgrade":
+            if self.on_flash:
+                self.on_flash()
+            self.writes += 1
+            self.boot = True
+            self.flash = {"size": p["size"], "crc": p["crc"], "data": {},
+                          "n": 0}
+        elif m == "iap_upgrade_finish":
+            data = b"".join(self.flash["data"][a]
+                            for a in sorted(self.flash["data"]))
+            if (len(data) == self.flash["size"] and
+                    pro.crc16_mcrf4xx(data) == self.flash["crc"]):
+                self.firmware = self.reports or next(
+                    e["reports"] for e in (dict(v, reports=(
+                        "CV1.3.871" if k == auto.PRO_IMAGE else "V1.3.863"))
+                        for k, v in pro.KNOWN_FIRMWARE.items())
+                    if e["md5"] == hashlib.md5(data).hexdigest())
+                self.boot = False
+            return None                         # reboots, no answer
+        return json.dumps({"id": q["id"], "code": 0, "msg": "success",
+                           "result": res}).encode()
 
     def handle(self, cmd, payload):
         if not self.online:
@@ -237,9 +294,19 @@ class Port:
         self.rx.clear()
 
     def write(self, data):
+        speaks = self.shared or self.units
+        if len(data) > 5 and data[4] in b"{\x55" and data[:2] == pro.PREAMBLE:
+            payload = data[4:4 + int.from_bytes(data[2:4], "little")]
+            for u in speaks:
+                out = u.handle_pro(payload) if u.kind == "v1" else None
+                if out is not None:
+                    self.rx += pro.frame(out)
+            return
         cmd, seq = data[5], data[3] | data[4] << 8
         payload = data[7:7 + data[6]]
-        for u in self.shared or self.units:
+        for u in speaks:
+            if u.kind == "v1":
+                continue
             out = u.handle(cmd, payload)
             if out is None:
                 continue
@@ -252,6 +319,8 @@ class Port:
         pass
 
     def read(self, n):
+        if not self.rx:
+            ota.time.now += 0.05                # the read timeout
         out = bytes(self.rx[:n])
         del self.rx[:n]
         return out
@@ -276,6 +345,7 @@ class Printer:
         self.klipper_up = True
         self.github = 200
         self.release = BASELINE
+        self.pro_release = PRO
         self.downloads = 0
         self.scripts, self.opened = [], []
         self.on_script = None
@@ -286,7 +356,7 @@ class Printer:
         serial = types.ModuleType("serial")
         serial.Serial = Port
         sys.modules["serial"] = serial
-        ota.time = Clock()
+        ota.time = pro.time = Clock()
         main.httpx = types.SimpleNamespace(**{
             k: getattr(httpx, k) for k in dir(httpx) if not k.startswith("_")})
         main.httpx.AsyncClient = lambda **kw: REAL_CLIENT(
@@ -298,10 +368,13 @@ class Printer:
     # Moonraker and GitHub
     def answer(self, req):
         url = req.url
-        if url.host == "github.com":
+        if url.host in ("github.com", "raw.githubusercontent.com"):
             self.downloads += 1
             if self.github == "down":
                 raise httpx.ConnectError("no internet", request=req)
+            if url.host != "github.com":
+                assert str(url) == main._ACEFW_PRO[0]
+                return httpx.Response(self.github, content=self.pro_release)
             return httpx.Response(self.github, content=self.release)
         assert url.host == "moonraker.test", "request to %s" % url
         if not self.klipper_up:

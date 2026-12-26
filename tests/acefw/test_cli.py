@@ -45,7 +45,8 @@ class Cli(unittest.TestCase):
             self.assertEqual((code, err), (0, ""))
             self.assertIn("Unit 0: ACE 2 Pro, firmware V1.1.31: update "
                           "available", out)
-            self.assertIn("Gen 1", out)
+            self.assertIn("firmware V1.3.863: update available", out)
+            self.assertIn("--update --ace 1.", out)
         self.assertEqual(p.scripts, [])
 
     def test_update_all_and_back(self):
@@ -54,7 +55,8 @@ class Cli(unittest.TestCase):
         code, out, err = self.cli("--update", "--yes")
         self.assertEqual(code, 0, out + err)
         self.assertEqual([u.firmware for u in (a, b)], ["V" + OPEN] * 2)
-        self.assertEqual(g1.writes, 0)
+        self.assertEqual(g1.writes, 0)          # never unasked
+        self.assertIn("Unit 1: an ACE Pro reads", out)
         self.assertEqual(out.count("ok: Updated to " + OPEN), 2)
         code, out, _ = self.cli("--update", "--yes")
         self.assertEqual(code, 0)
@@ -63,6 +65,19 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual([u.firmware for u in (a, b)],
                          ["V" + OPEN, "V" + STOCKV])
+
+    def test_ace_pro_when_it_is_named(self):
+        a, g1 = Unit(0), Unit(1, "V1.3.863", "v1")
+        printer(a, g1)
+        code, out, err = self.cli("--update", "--ace", "1", "--yes")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual((a.writes, g1.firmware), (0, "CV1.3.871"))
+        self.assertIn("now V1.3.863, then CV1.3.871", out)
+        self.assertIn("have not tested", out)
+        self.assertNotIn("ACE2-Open is", out)
+        code, _, err = self.cli("--stock", "--ace", "1", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("your own file", err)
 
     def test_numbers_as_shown(self):
         """With the display counting from 1."""
@@ -127,10 +142,10 @@ class Cli(unittest.TestCase):
         self.assertEqual(b.writes, 0)
 
     def test_refused(self):
-        p = printer(Unit(0), Unit(1, "V1.3.863", "v1"))
+        p = printer(Unit(0), Unit(1, "V1.2.0", "v1"))
         code, _, err = self.cli("--update", "--ace", "1", "--yes")
         self.assertEqual(code, 1)
-        self.assertIn("Gen 1", err)
+        self.assertIn("only installed over", err)
         self.assertEqual(self.cli("--update", "--ace", "7", "--yes")[0], 1)
         p.print_state = "printing"
         code, out, _ = self.cli("--update", "--yes")

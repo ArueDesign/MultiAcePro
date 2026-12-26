@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ACE 2 Pro firmware from the command line (MultiAce Pro).
+"""ACE firmware from the command line (MultiAce Pro).
 
 Runs on the printer and talks only to the MultiAce Pro web service there.
 The service does the work and all checks: it prepares and verifies the
@@ -9,7 +9,9 @@ another and stops at the first failure.
   ace_firmware.py --list                 show the ACE units
   ace_firmware.py --update               ACE2-Open on every ACE 2 Pro that
                                          can take the update
-  ace_firmware.py --update --ace 1       only unit 1 (repeat for more)
+  ace_firmware.py --update --ace 1       only unit 1 (repeat for more). An
+                                         ACE Pro of the first generation is
+                                         updated only this way
   ace_firmware.py --stock --ace 1        Anycubic's stock firmware back
   ace_firmware.py --update --dry-run     test run, writes nothing
   ace_firmware.py --update --file FILE   use your own stock 1.1.31 file
@@ -148,6 +150,23 @@ def show(ov):
             print("      " + u["reason"])
     if ov.get("note"):
         print(ov["note"])
+    pro_hint(ov)
+
+
+def is_pro(u):
+    return u.get("kind") == "acepro"
+
+
+def pro_hint(ov):
+    """How a first ACE Pro learns to read the tags of other brands."""
+    todo = [n for n, u in sorted(numbers(ov).items())
+            if is_pro(u) and u["state"] == "can_update"]
+    if todo:
+        print("Unit %s: an ACE Pro reads the tags of Bambu Lab, TigerTag and "
+              "OpenSpool with community firmware. It is not installed "
+              "unasked. Use the page (Devices, ACE firmware), or this tool "
+              "with --update --ace %d."
+              % (", ".join(map(str, todo)), todo[0]))
 
 
 def pick(ov, args):
@@ -160,7 +179,7 @@ def pick(ov, args):
             out.append((n, units[n]))
         return out
     return [(n, u) for n, u in sorted(units.items())
-            if u["state"] == "can_update"]
+            if u["state"] == "can_update" and not is_pro(u)]
 
 
 def confirmed(question):
@@ -224,11 +243,11 @@ def run(args):
                 print("Connect the ACE units and run the same line again, or "
                       "update them later in the page.")
             return 1 if any(u["state"] == "busy" for u in ov["units"]) else 0
-        version = ov["stock"] if args.stock else ov["target"]
-        print("%s %s:" % ("Test run for" if args.dry_run else "Firmware",
-                          version))
+        print("Test run:" if args.dry_run else "Firmware:")
         for n, u in chosen:
-            print("  Unit %d: now %s" % (n, u.get("firmware") or "unknown"))
+            print("  Unit %d: now %s, then %s" % (
+                n, u.get("firmware") or "unknown", ov["stock"] if args.stock
+                else u.get("target") or ov["target"]))
         left = [] if args.ace else [
             (n, u) for n, u in sorted(numbers(ov).items())
             if u["state"] in ("offline", "busy", "unsupported")]
@@ -237,13 +256,22 @@ def run(args):
         for n, u in left:
             print("  Unit %d: %s. %s" % (
                 n, STATES[u["state"]], u.get("reason") or ""))
+        if not args.ace:
+            pro_hint(ov)
         if args.installer:
             print("If one of your units is missing here, connect it and run "
                   "the same line again when this is done.")
         if not args.dry_run:
             print("Do not cut the power of the printer or of an ACE, and do "
                   "not start a print until this is done.")
-            if not args.stock:
+            if any(is_pro(u) for _, u in chosen):
+                print("The firmware for the ACE Pro is community firmware: "
+                      "OpenCubic by Jupsi with additions by Godless50, not "
+                      "from Anycubic. It may end the warranty of the unit. "
+                      "We have not tested this installation on an ACE Pro of "
+                      "our own. The original firmware goes back only with a "
+                      "file that you supply.")
+            if not args.stock and not all(is_pro(u) for _, u in chosen):
                 print("ACE2-Open is community firmware by Simon-CR, not from "
                       "Anycubic. It may end the warranty of the unit.")
             print("You do this at your own risk. After an interrupted "
@@ -293,7 +321,8 @@ def main(argv=None):
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--list", action="store_true", help="show the units")
     what.add_argument("--update", action="store_true",
-                      help="install ACE2-Open")
+                      help="install the firmware that reads the tags of "
+                           "other brands")
     what.add_argument("--stock", action="store_true",
                       help="install the stock firmware (needs --ace)")
     ap.add_argument("--ace", type=int, action="append", metavar="N",

@@ -63,6 +63,7 @@ CONFIG = os.path.join(ROOT, "multiace", "config", "extended", "ace.cfg")
 IMG = os.path.expanduser(os.environ.get("MOCK_IMG", ""))
 STEP = float(os.environ.get("MOCK_STEP", "1.5"))
 TARGET, STOCK = "1.1.60O", "1.1.31"
+PRO = "CV1.3.871"      # community firmware of the first ACE Pro
 
 SPOOLS = [
     [("PLA", "Bambu Lab", "Basic", "#d4af37", "rfid"), ("PETG", "Overture", "Basic", "#7a4a1e", "override"),
@@ -144,7 +145,7 @@ class Scene:
         self.dry, self.fail, self.chained = ids(q.get("dry")), ids(q.get("fail")), ids(q.get("chained"))
         self.fw = {}
         for i in range(self.n):
-            self.fw[i] = ("V1.3.863" if i in self.gen1 else "V1.1.64O" if i in ids(q.get("new"))
+            self.fw[i] = ((PRO if i in ids(q.get("new")) else "V1.3.863") if i in self.gen1 else "V1.1.64O" if i in ids(q.get("new"))
                           else "V" + STOCK if i in ids(q.get("old")) else "V" + TARGET)
         self.lock = threading.Lock()
         self.start = time.time()
@@ -476,8 +477,6 @@ class Scene:
 
     # ---- /api/acefw/auto ----
     def fw_state(self, i):
-        if i in self.gen1:
-            return "unsupported"
         if i in self.offline:
             return "offline"
         if i in self.chained:
@@ -485,14 +484,14 @@ class Scene:
         if self.printer != "standby" or i in self.dry:
             return "busy"
         v = self.fw[i].lstrip("V")
+        if i in self.gen1:
+            return "current" if v == PRO else "can_update"
         num = tuple(int(x) for x in re.findall(r"\d+", v))
         want = tuple(int(x) for x in re.findall(r"\d+", TARGET))
         return "current" if v == TARGET else "newer" if num > want else "can_update"
 
     def fw_reason(self, i):
         st = self.fw_state(i)
-        if st == "unsupported" and i in self.gen1:
-            return "This is an ACE Pro (Gen 1). ACE2-Open is only for the ACE 2 Pro."
         if st == "unsupported":
             return ("This unit is on an ACE 2 daisy chain. Connect the unit alone on its cable, "
                     "switch the daisy chain off under Devices and restart the firmware.")
@@ -503,8 +502,8 @@ class Scene:
         return "A print is running." if self.printer != "standby" else "The dryer of this unit is on. Stop it first."
 
     def fw_auto(self):
-        return {"target": TARGET, "stock": STOCK, "source_ready": False, "running": self.flashing(), "note": "",
-                "units": [{"ace": i, "model": "Anycubic Color Engine Pro" if i in self.gen1 else "ACE 2 Pro",
+        return {"target": TARGET, "stock": STOCK, "source_ready": False, "pro_ready": False, "running": self.flashing(), "note": "",
+                "units": [{"ace": i, "kind": "acepro" if i in self.gen1 else "ace2", "target": PRO if i in self.gen1 else TARGET, "model": "Anycubic Color Engine Pro" if i in self.gen1 else "ACE 2 Pro",
                            "firmware": "" if i in self.offline else self.fw[i], "state": self.fw_state(i), "reason": self.fw_reason(i),
                            "unit_key": f"unit-{i + 1}"} for i in range(self.n)]}
 
@@ -542,7 +541,8 @@ class Scene:
                     return
             job.update(state="waiting", pct=None, msg="Waiting for the unit to restart.")
             time.sleep(STEP)
-            self.fw[a] = "V" + version
+            version = PRO if a in self.gen1 else version
+            self.fw[a] = version if a in self.gen1 else "V" + version
             job["results"].append({"ace": a, "ok": True, "from": old, "to": version, "msg": "Updated."})
         job.update(state="done", pct=100, msg="Finished.")
 
@@ -634,7 +634,8 @@ def api(sc, path, method, body, query=None):
             "/api/restart": lambda: {"firmware": True, "printer": True}, "/api/screen-available": lambda: {"available": False},
             "/api/acefw/versions": lambda: {"versions": [{"version": STOCK, "size": 71592, "swu": "ACE2_V1.1.31.swu", "source": "stock.bin"}],
                                             "patch_target": TARGET, "patch_targets": [{"version": TARGET, "size": 79582, "tested": "2026-12-24"}],
-                                            "gen1_versions": [], "ace2k_versions": [], "open_releases": []},
+                                            "gen1_versions": [], "ace2k_versions": [], "open_releases": [],
+                                            "pro_releases": [{"version": PRO, "tag": PRO}]},
             "/api/filament-library": lambda: sc.library(query),
             "/api/spoolman/ping": lambda: {"ok": True, "version": "0.27.1"} if sc.q.get("spoolman") == "1" else {"ok": False, "reason": "no answer"},
             "/api/spoolman/status": lambda: {"ok": True, "version": "0.27.1", "tag_store": "native", "tag_conflicts": sc.conflicts()},

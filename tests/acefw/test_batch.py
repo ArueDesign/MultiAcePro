@@ -364,11 +364,13 @@ class Refusals(Case):
         printer(g1, two, k, cfs)
         code, ov = self.go(self.req("GET", "/acefw/auto"))
         self.assertEqual([u["state"] for u in ov["units"]],
-                         ["unsupported", "can_update", "unsupported",
+                         ["can_update", "can_update", "unsupported",
                           "unsupported"])
-        self.assertIn("Gen 1", ov["units"][0]["reason"])
+        self.assertEqual([u["kind"] for u in ov["units"]],
+                         ["acepro", "ace2", "ace2", "ace2"])
         for ace in (0, 2, 3):
-            self.refused(409, "Unit %d" % ace, [1, ace])
+            if ace:
+                self.refused(409, "Unit %d" % ace, [1, ace])
             self.refused(409, "Unit %d" % ace, [ace], "stock")
         self.untouched(g1, two, k, cfs)
         self.assertEqual(self.run_batch([1])["state"], "done")

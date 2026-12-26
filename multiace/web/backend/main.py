@@ -5569,8 +5569,12 @@ async def _acefw_fetch_open(version: str) -> tuple:
     if release is None:
         raise HTTPException(400, "This ACE2-Open release is not offered for download")
     filename, size, digest = release
-    url = ("https://github.com/Simon-CR/ace2-pro-firmware-research/"
-           f"releases/download/{version}/{filename}")
+    return filename, await _acefw_fetch(
+        "https://github.com/Simon-CR/ace2-pro-firmware-research/"
+        f"releases/download/{version}/{filename}", size, digest, "ACE2-Open")
+
+
+async def _acefw_fetch(url: str, size: int, digest: str, what: str) -> bytes:
     data = bytearray()
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
@@ -5579,13 +5583,32 @@ async def _acefw_fetch_open(version: str) -> tuple:
                 async for chunk in response.aiter_bytes(chunk_size=8192):
                     data.extend(chunk)
                     if len(data) > size:
-                        raise HTTPException(502, "Unexpected ACE2-Open release size")
+                        raise HTTPException(502, f"Unexpected {what} release size")
     except httpx.HTTPError as exc:
-        _trace.warning("acefw: ACE2-Open download failed: %s", exc)
-        raise HTTPException(502, "ACE2-Open download from GitHub failed") from exc
+        _trace.warning("acefw: %s download failed: %s", what, exc)
+        raise HTTPException(502, f"{what} download from GitHub failed") from exc
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
-        raise HTTPException(502, "ACE2-Open release integrity check failed")
-    return filename, bytes(data)
+        raise HTTPException(502, f"{what} release integrity check failed")
+    return bytes(data)
+
+
+# The community firmware for the first ACE Pro, at a fixed commit.
+_ACEFW_PRO = (
+    "https://raw.githubusercontent.com/Godless50/ACE-PRO-v1.-NFC-UID/"
+    "ec8f37bf9928e7814efaafe6aaa794c69f8216d1/" + acefw_auto.PRO_FILE,
+    114632,
+    "4cef4bcb4b1902bd3ad7078e76e9cb697eb7efc2b66f724ac746ed2bbb966394")
+
+
+@app.post("/api/acefw/download_pro")
+async def acefw_download_pro(req: _Ace2kDownload) -> dict:
+    """The same file for the card of a single unit, also to repair one."""
+    if _acefw_running():
+        raise HTTPException(409, "a firmware update is running")
+    if req.version != acefw_auto.PRO_OPEN:
+        raise HTTPException(400, "This ACE Pro firmware is not offered for download")
+    return _acefw_stage(acefw_auto.PRO_FILE,
+                        await _acefw_fetch(*_ACEFW_PRO, "ACE Pro firmware"))
 
 
 @app.post("/api/acefw/download_ace2k")
@@ -5682,8 +5705,11 @@ async def _acefw_run(ace: int, port: str, version: str,
                 # optional there, see flash()).
                 if not dry_run:
                     raise
+            if guard is not None:
+                await guard(port, fw)
             _acefw["result"] = await asyncio.to_thread(
-                ace1_flash.flash, port, fw, _prog, dry_run, image_error)
+                ace1_flash.flash, port, fw, _prog, dry_run, force,
+                image_error)
             return
         import ace2_ota
         fw, image_error = None, ""
@@ -6024,8 +6050,8 @@ async def acefw_flash(payload: dict | None = None) -> dict:
 
 async def _acefw_flash_start(p: dict, guard=None) -> dict:
     """The body of /api/acefw/flash. guard: only the batch update passes one
-    (async guard(port, image), see _acefw_run); it is for ACE 2 units on
-    stock or ACE2-Open and nothing else."""
+    (async guard(port, image), see _acefw_run); it is for ACE Pro units and
+    for ACE 2 units on stock or ACE2-Open, and nothing else."""
     _acefw_not_during_update()
     if _acefw_running():
         raise HTTPException(409, "a firmware update is already running")
@@ -6123,9 +6149,10 @@ async def _acefw_flash_start(p: dict, guard=None) -> dict:
     _engine = str(entry.get("flash_engine") or "")
     if _engine not in ("iap_v1", "ota_v2"):
         raise HTTPException(400, f"MMU {ace} has no flash engine ({_engine or 'none'})")
-    if guard is not None and _engine != "ota_v2":
-        raise HTTPException(409, f"MMU {ace} is not an ACE 2 Pro")
     gen1 = _engine == "iap_v1"
+    if guard is not None and gen1 != (version == acefw_auto.PRO_IMAGE):
+        raise HTTPException(409, f"MMU {ace} is another model than the one "
+                                 "that was chosen")
     if gen1 and patch_to_open:
         # The ACE2-Open patcher is a Gen-2 stage on a Gen-2 stock image;
         # ignore the flag on a Gen-1 target instead of feeding the
@@ -6150,7 +6177,7 @@ async def acefw_status() -> dict:
     return dict(_acefw)
 
 
-# Batch update of 1-4 ACE 2 Pro (acefw_auto.py): the logic and its checks
+# Batch update of 1-4 ACE units (acefw_auto.py): the logic and its checks
 # live there, this is its connection to the printer and to the flash path
 # above.
 class _AcefwBatchIO:
@@ -6175,6 +6202,13 @@ class _AcefwBatchIO:
     async def fetch_baseline() -> bytes:
         try:
             return (await _acefw_fetch_open("v" + acefw_auto.BASELINE))[1]
+        except HTTPException as e:
+            raise acefw_auto.AutoError(str(e.detail), e.status_code)
+
+    @staticmethod
+    async def fetch_pro() -> bytes:
+        try:
+            return await _acefw_fetch(*_ACEFW_PRO, "ACE Pro firmware")
         except HTTPException as e:
             raise acefw_auto.AutoError(str(e.detail), e.status_code)
 
@@ -6367,6 +6401,7 @@ async def acefw_versions() -> dict:
         out["ace2k_versions"] = []
         out["ace2k_error"] = str(e)
     out["open_releases"] = [{"version": tag, "tag": tag} for tag in _ACEFW_OPEN_RELEASES]
+    out["pro_releases"] = [{"version": acefw_auto.PRO_OPEN, "tag": acefw_auto.PRO_OPEN}]
     return out
 
 # What this process last knew Spoolman's PA field to hold, per smid - the
