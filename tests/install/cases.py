@@ -450,13 +450,13 @@ def fresh():
 @case
 def update():
     printer()
-    installed("2.00")
+    installed("1.0")
     own_data()
     # A format that a release no longer has must not stay behind.
     write(EXTRAS + "/ace_tag_formats_data/old-one.json", "{}")
     World.releases[PRO] = [archive()]
     rc, out = install()
-    check(rc == 0 and "update from 2.00 to " + VERSION in out, "updated", out)
+    check(rc == 0 and "update from 1.0 to " + VERSION in out, "updated", out)
     check(version_installed() == VERSION, "the version is installed")
     settings_kept()
     own_data_kept("after the update")
@@ -472,7 +472,7 @@ def update():
     # The backup really brings the old state back.
     b = BACKUPS + "/" + os.listdir(BACKUPS)[0]
     subprocess.run(["tar", "-xzf", b, "-C", "/"], check=True, env=env())
-    check(version_installed() == "2.00" and "MY_OWN" in read(EXT + "/ace.cfg"), "the backup restores the old version")
+    check(version_installed() == "1.0" and "MY_OWN" in read(EXT + "/ace.cfg"), "the backup restores the old version")
     check(os.path.islink(LAVA + "/printer_data"), "printer_data is still a link")
     print(out)
 
@@ -494,7 +494,7 @@ def repair():
 @case
 def busy():
     printer()
-    installed("2.00")
+    installed("1.0")
     World.releases[PRO] = [archive()]
     unit = lambda **k: {"ace": {"aces": [dict({"connected": True, "status": "ready", "slots": []}, **k)]}}
     for words, objects in (
@@ -546,7 +546,7 @@ def busy():
 @case
 def no_moonraker():
     printer()
-    installed("2.00")
+    installed("1.0")
     World.releases[PRO] = [archive()]
     before = snapshot()
     write(CONFIG + "/snapmaker/product_info.json", '{"machine_type": "Snapmaker U1", "firmware_version": "2.0.0"}')
@@ -557,7 +557,7 @@ def no_moonraker():
 @case
 def downloads():
     printer()
-    installed("2.00")
+    installed("1.0")
     good = archive()
     World.releases[PRO] = [(good[0], good[1][:-1] + b"X", good[2])]
     refused(1, "checksum of the download is wrong")
@@ -587,7 +587,7 @@ def downloads():
 @case
 def managed():
     printer()
-    installed("2.00")
+    installed("1.0")
     World.releases[PRO] = [archive()]
     write(EXT + "/multiace/.multiace-managed", "")
     write("/tmp/mounts", "none %s/ace.py none rw 0 0\n" % EXTRAS)
@@ -618,7 +618,7 @@ def versions():
     """Never silently back to an older version."""
     printer()
     installed(NEWER)
-    World.releases[PRO] = [archive(), archive("2.00")]
+    World.releases[PRO] = [archive(), archive("1.0")]
     out = refused(4, "OLDER")
     check("sh -s -- --yes" in out, "it says how to agree without a terminal", out)
     refused(4, "Stopped", answer="n")
@@ -626,19 +626,32 @@ def versions():
     rc, out = install("--yes", "--no-reboot")
     check(rc == 0 and version_installed() == VERSION, "goes back with --yes", out)
     # The shown command keeps the other options.
-    out = refused(4, "OLDER", "--version", "v2.00", "--no-reboot")
-    check("--version v2.00 --no-reboot --yes" in out, "options are repeated", out)
-    rc, out = install("--version", "2.00", answer=("y", "c", "n", "n"))
-    check(rc == 0 and version_installed() == "2.00", "goes back after a yes on the terminal", out)
+    out = refused(4, "OLDER", "--version", "v1.0", "--no-reboot")
+    check("--version v1.0 --no-reboot --yes" in out, "options are repeated", out)
+    rc, out = install("--version", "1.0", answer=("y", "c", "n", "n"))
+    check(rc == 0 and version_installed() == "1.0", "goes back after a yes on the terminal", out)
     settings_kept()
+
+@case
+def from_the_first_numbers():
+    """2.10.0 to 2.12.0 were the first releases, 1.1 came after them."""
+    for old in ("2.10.0", "2.12.0"):
+        printer() if old == "2.10.0" else None
+        installed(old)
+        World.releases[PRO] = [archive(), archive("2.12.0")]
+        rc, out = install("--no-reboot")
+        check(rc == 0 and "update from %s to %s" % (old, VERSION) in out and "OLDER" not in out, "updated without a question", out)
+        check(version_installed() == VERSION, "the new version is installed")
+        settings_kept()
+    refused(4, "OLDER", "--version", "v2.12.0", "--no-reboot")
 
 @case
 def from_original_newer():
     printer()
-    installed(NEXT + "-pre", original=True)
+    installed("2.02-pre", original=True)
     World.releases[PRO] = [archive()]
     out = refused(4, "newer than the multiACE this release is based on")
-    check("multiACE %s-pre by decay71" % NEXT in out, "the original is recognised", out)
+    check("multiACE 2.02-pre by decay71" in out, "the original is recognised", out)
     rc, out = install("--yes")
     check(rc == 0 and version_installed() == VERSION, "switches with --yes", out)
     settings_kept()
@@ -725,14 +738,14 @@ def update_source_note():
 @case
 def failed_install():
     printer()
-    installed("2.00")
+    installed("1.0")
     def broken(root):
         p = root + "/install_multiace.sh"
         write(p, read(p).replace('log "Verifying install integrity..."', 'log "ERROR: test"; exit 1'), 0o755)
     World.releases[PRO] = [archive(change=broken)]
     rc, out = install()
     check(rc == 1 and "previous state is restored" in out, "the failure is reported", out)
-    check(version_installed() == "2.00", "the old program is back")
+    check(version_installed() == "1.0", "the old program is back")
     settings_kept()
     check("MY_OWN" in read(EXT + "/ace.cfg"), "the old ace.cfg is back")
     check(events() == [], "nothing was restarted", str(events()))
@@ -769,7 +782,7 @@ def failed_first_install():
 def print_during_install():
     """Someone starts a print while the files are copied."""
     printer()
-    installed("2.00")
+    installed("1.0")
     World.print_when = "/tmp/print-now"
     def starts(root):
         p = root + "/install_multiace.sh"
@@ -813,7 +826,7 @@ def firmware_during_install():
     """An ACE update is started in the page while the files are copied: the
     page server, which writes it, stays as it is."""
     printer()
-    installed("2.00")
+    installed("1.0")
     pid = read("/tmp/multiace_web.pid")
     def starts(root):
         p = root + "/install_multiace.sh"
@@ -853,7 +866,7 @@ def github_answers_without_curl():
 def failed_merge():
     """Settings are never replaced by the defaults."""
     printer()
-    installed("2.00")
+    installed("1.0")
     World.releases[PRO] = [archive(change=lambda r: write(r + "/tools/merge_ace_cfg.py", "raise SystemExit(2)\n"))]
     rc, out = install()
     check(rc == 0 and "could not be merged" in out, "it is said", out)
@@ -1552,7 +1565,7 @@ def version_compare():
 def page_updater():
     """multiace_update.sh, the program behind the update button."""
     printer()
-    installed("2.00")
+    installed("1.0")
     World.releases[PRO] = [archive()]
     def run(*a, **e):
         r = subprocess.run(["bash", LAVA + "/multiace_update.sh"] + list(a), capture_output=True, text=True,
@@ -1560,10 +1573,10 @@ def page_updater():
         return r.returncode, r.stdout + r.stderr
     def set_version(v):
         write(EXTRAS + "/ace.py", re.sub(r'^MULTIACE_VERSION = .*$', 'MULTIACE_VERSION = "%s"' % v, read(EXTRAS + "/ace.py"), flags=re.M))
-    for cur, lat, want in (("2.00", TAG, "update_available"), (VERSION, TAG, "STATUS: up_to_date"),
-                           (NEXT + "-pre", TAG, "newer_than"), (NEXT, TAG, "newer_than"), ("2.01.1", TAG, "update_available"),
-                           (VERSION, "v2.00", "newer_than"), ("2.01-pre", "v2.01", "update_available"),
-                           ("2.00.9", "v2.00.10", "update_available"), ("1.30b", TAG, "update_available")):
+    for cur, lat, want in (("1.0", TAG, "update_available"), (VERSION, TAG, "STATUS: up_to_date"),
+                           (NEXT + "-pre", TAG, "newer_than"), (NEXT, TAG, "newer_than"), ("2.10.0", TAG, "update_available"), ("2.12.0", TAG, "update_available"),
+                           (VERSION, "v1.0", "newer_than"), (VERSION, "v2.12.0", "newer_than"), ("2.01-pre", "v2.01", "update_available"),
+                           ("2.00.9", "v2.00.10", "update_available"), ("1.30b", "v2.00", "update_available")):
         set_version(cur); World.static = lat
         rc, out = run("check")
         check(rc == 0 and want in out, "%s with release %s: %s" % (cur, lat, want), out)
@@ -1571,7 +1584,7 @@ def page_updater():
     set_version(NEXT + "-pre")
     rc, out = run("apply")
     check(rc == 0 and "refusing_downgrade" in out and version_installed() == NEXT + "-pre", "no silent downgrade", out)
-    set_version("2.00")
+    set_version("1.0")
     before = snapshot()
     World.objects = {"print_stats": {"state": "printing"}}
     rc, out = run("apply")
@@ -1604,7 +1617,7 @@ def page_updater():
     # reason to refuse.
     World.objects = {"idle_timeout": {"state": "Printing"}}
     rc, out = run("apply")
-    check(rc == 0 and version_installed() == VERSION and "done from=2.00" in out, "updated", out)
+    check(rc == 0 and version_installed() == VERSION and "done from=1.0" in out, "updated", out)
     check("please_reboot" not in out, "no restart of the printer is asked for", out)
     settings_kept()
     # A folder on a web server with files that are named like the original's.
@@ -1626,7 +1639,7 @@ def page_updater():
         p = root + "/install_multiace.sh"
         write(p, read(p).replace('log "Verifying install integrity..."', 'touch /tmp/acefw-started'), 0o755)
     World.releases[PRO] = [archive(change=fails)]
-    set_version("2.00")
+    set_version("1.0")
     time.sleep(2)
     n = len(events())
     rc, out = run("apply", MULTIACE_WEB_PID="1")
@@ -1638,7 +1651,7 @@ def page_update_failed():
     """The disk is full in the middle: a cut off module, ace.py already new.
     The version before is put back and the update is offered again."""
     printer()
-    installed("2.00")
+    installed("1.0")
     # A file system fault in the middle of copying, or right before the end.
     for place, text in (('log "  Klipper kinematics installed"', 'head -c 100 "$EXTRAS_DIR/ace_protocol.py" >/tmp/x; cat /tmp/x >"$EXTRAS_DIR/ace_protocol.py"; exit 1'),
                         ('log "=== Installation complete ==="', 'exit 1')):
@@ -1658,7 +1671,7 @@ def page_update_failed():
         after = snapshot()
         diff = [p for p in before if before[p] != after.get(p)]
         check(not diff, "every file is the old one", str(diff))
-        check(version_installed() == "2.00" and events() == [], "the old version, nothing restarted", out)
+        check(version_installed() == "1.0" and events() == [], "the old version, nothing restarted", out)
         rc, out = run("check")
         check("update_available" in out, "the update is offered again", out)
     settings_kept()
@@ -1669,7 +1682,7 @@ def page_update_failed():
 @case
 def page_updater_github_answers():
     printer()
-    installed("2.00")
+    installed("1.0")
     # The updater asks api.github.com itself: a curl that asks the fake.
     real = shutil.which("curl", path="/usr/bin:/bin")
     stub("curl", 'for a; do shift; case "$a" in https://api.github.com/*) a="http://127.0.0.1:8099/${a#https://api.github.com/}" ;; esac; set -- "$@" "$a"; done; exec %s "$@"' % real)

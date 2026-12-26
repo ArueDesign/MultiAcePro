@@ -294,6 +294,14 @@ json_asset_url() {
 normalize_version() {
     echo "${1:-}" | sed -n 's/^v\?\([0-9][0-9.]*[a-z]\?\(-pre[0-9]*\)\?\).*/\1/p'
 }
+# update_repo can name the original multiACE, which has its own version
+# numbers: then the multiACE version that MultiAce Pro is based on counts.
+comparable_version() {
+    case "$USE_STATIC$REPO" in
+        0decay71/multiACE) echo "2.01.1" ;;
+        *) normalize_version "$1" ;;
+    esac
+}
 version_base() {
     echo "${1%%-pre*}"
 }
@@ -305,9 +313,17 @@ version_pre() {
         *) echo "" ;;
     esac
 }
+# The first releases of MultiAce Pro were numbered 2.10.0 to 2.12.0. They are
+# older than 1.1.
+own_number() {
+    case "$1" in
+        2.10.0|2.11.0|2.12.0) echo "0.${1#2.}" ;;
+        *) echo "$1" ;;
+    esac
+}
 is_newer() {
-    cur="$1"
-    lat="$2"
+    cur="$(own_number "$1")"
+    lat="$(own_number "$2")"
     [ -z "$lat" ] && return 1
     [ -z "$cur" ] && return 0
     [ "$cur" = "$lat" ] && return 1
@@ -329,7 +345,7 @@ cmd_check() {
     CUR="$(current_version || true)"
     resolve_latest || return 1
     echo "STATUS: current=$CUR latest=$LATEST published=$PUBLISHED"
-    cur_norm="$(normalize_version "$CUR")"
+    cur_norm="$(comparable_version "$CUR")"
     lat_norm="$(normalize_version "$LATEST")"
     if [ "$cur_norm" = "$lat_norm" ]; then
         echo "STATUS: up_to_date"
@@ -434,7 +450,7 @@ cmd_apply() {
     fi
     CUR="$(current_version || true)"
     resolve_latest || return 1
-    cur_norm="$(normalize_version "$CUR")"
+    cur_norm="$(comparable_version "$CUR")"
     lat_norm="$(normalize_version "$LATEST")"
     if [ "$FORCE" -eq 0 ]; then
         if [ "$cur_norm" = "$lat_norm" ]; then

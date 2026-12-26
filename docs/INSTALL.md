@@ -107,7 +107,7 @@ You will then see lines like these. The versions and file names differ:
 MultiAce Pro installer
 Printer:   Snapmaker U1, firmware 2.0.0
 Installed: no multiACE
-Release:   MultiAce Pro 2.12.0
+Release:   MultiAce Pro 1.1
 Checksum is correct
 Backup:    /userdata/multiace-backups/multiace-20260101-120000.tar.gz
 Installing. This takes about a minute. Do not switch the printer off.
@@ -305,7 +305,7 @@ Options go after `sh -s --`, for example `... | sh -s -- --check`.
 | Option | What it does |
 |---|---|
 | `--check` | Shows what is installed and what would happen. Changes nothing. |
-| `--version TAG` | Installs this release instead of the latest, for example `--version v2.10.0`. |
+| `--version TAG` | Installs this release instead of the latest, for example `--version v1.1`. |
 | `--all` | Installs everything without asking, also the touchscreen pages and the ACE firmware. Works without a terminal. |
 | `--yes` | Answers yes to every question. Also installs the touchscreen pages, but not the ACE firmware. Needed when there is no terminal to answer on. |
 | `--no-reboot` | Does not restart the printer at the end. |

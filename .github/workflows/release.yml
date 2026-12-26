@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v2.10.0 runs all tests, builds the archive and
+# Pushing a tag such as v1.1 runs all tests, builds the archive and
 # publishes a release. install.sh and the update button in the page look for
 # exactly these two files: multiace-pro-<tag>.tar.gz and multiace-pro-<tag>.tar.gz.sha256
 
@@ -89,7 +89,7 @@ jobs:
           What changed: [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)
           EOF
           set -- --verify-tag --title "MultiAce Pro ${GITHUB_REF_NAME#v}" --notes-file notes.md
-          case "$GITHUB_REF_NAME" in *-pre*) set -- "$@" --prerelease ;; esac
+          case "$GITHUB_REF_NAME" in *-pre*) set -- "$@" --prerelease ;; *) set -- "$@" --latest ;; esac
           gh release create "$GITHUB_REF_NAME" "$@" \
             "dist/multiace-pro-$GITHUB_REF_NAME.tar.gz" \
             "dist/multiace-pro-$GITHUB_REF_NAME.tar.gz.sha256"

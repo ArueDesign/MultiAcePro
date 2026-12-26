@@ -14,6 +14,7 @@ set -u
 
 PRO_REPO="ArueDesign/MultiAcePro"
 ORIGINAL_REPO="decay71/multiACE"
+BASED_ON="2.01.1"        # the multiACE version that MultiAce Pro is based on
 SCRIPT_URL="https://raw.githubusercontent.com/$PRO_REPO/main/install.sh"
 SUPPORT_URL="https://aruedesign.ca/donate/?for=multiace-pro"
 AUTHOR_URL="https://ko-fi.com/K3K610R4F9"
@@ -95,7 +96,7 @@ With options:
   curl -fsSL $SCRIPT_URL | sh -s -- OPTION...
 
 Options:
-  --version TAG    install this release instead of the latest, e.g. v2.10.0
+  --version TAG    install this release instead of the latest, e.g. v1.1
   --check          show what is installed and what would happen, change nothing
   --all            install everything without asking, also without a terminal
   --yes            answer yes to every question (needed without a terminal);
@@ -367,7 +368,7 @@ parse_options() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --version)
-                [ $# -ge 2 ] || fail 1 "--version needs a release tag, for example --version v2.10.0"
+                [ $# -ge 2 ] || fail 1 "--version needs a release tag, for example --version v1.1"
                 OPT_VERSION="$2"; shift ;;
             --version=*) OPT_VERSION="${1#--version=}" ;;
             --check) OPT_CHECK=1 ;;
@@ -649,6 +650,15 @@ find_release() {
     fi
 }
 
+# The first releases of MultiAce Pro were numbered 2.10.0 to 2.12.0. They are
+# older than 1.1.
+own_number() {
+    case "$1" in
+        2.10.0|2.11.0|2.12.0) echo "0.${1#2.}" ;;
+        *) echo "$1" ;;
+    esac
+}
+
 # Sets ACTION and, when the user must agree first, QUESTION.
 plan() {
     QUESTION=""
@@ -659,8 +669,9 @@ plan() {
         return 0
     fi
     if [ "$EDITION" = none ]; then ACTION="install $_new"; return 0; fi
-    _c="$(helper compare "${INSTALLED:-?}" "$_new")"
     if [ "$EDITION" = original ]; then
+        # The two have separate version numbers: compare with multiACE itself.
+        _c="$(helper compare "${INSTALLED:-?}" "$BASED_ON")"
         ACTION="switch from multiACE ${INSTALLED:-?} to MultiAce Pro $_new"
         case "$_c" in
             newer) QUESTION="Your multiACE $INSTALLED is newer than the multiACE this release is based on. Changes that came after it are missing in MultiAce Pro $_new. Go on?" ;;
@@ -668,6 +679,7 @@ plan() {
         esac
         return 0
     fi
+    _c="$(helper compare "$(own_number "${INSTALLED:-?}")" "$(own_number "$_new")")"
     case "$_c" in
         same) ACTION="repair $_new" ;;
         older) ACTION="update from $INSTALLED to $_new" ;;

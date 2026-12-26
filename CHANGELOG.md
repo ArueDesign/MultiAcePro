@@ -1,9 +1,12 @@
 # Changelog
 
-MultiAce Pro has its own version numbers since 2.10.0. Each entry names the version of multiACE that it is based on. For the history of multiACE, see its [releases](https://github.com/decay71/multiACE/releases).
+MultiAce Pro has its own version numbers, starting with 1.1. The releases before it were numbered 2.10.0 to 2.12.0, close to the numbers of multiACE. Those are older than 1.1. Each entry names the version of multiACE that it is based on. For the history of multiACE, see its [releases](https://github.com/decay71/multiACE/releases).
 
-## Next version
+## 1.1
 
+Based on multiACE 2.01.1 by decay71.
+
+- **New version number.** This release comes after 2.12.0. If 2.12.0 is installed, run the install line again: the update button of 2.12.0 reads 1.1 as an older version and says that it is up to date. From 1.1 on the button works as usual.
 - The icon with the four bars is back in the browser tab and on the home screen of a phone.
 
 ## 2.12.0
