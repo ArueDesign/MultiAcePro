@@ -1403,10 +1403,10 @@
       "confirm_back": "{units}: Die originale Anycubic-Firmware {target} wird installiert. Die Einheit kann danach keine Tags von Bambu Lab mehr lesen.",
       "confirm_risk_back": "Das geschieht auf eigene Gefahr. Nach einer unterbrochenen Installation funktioniert die Einheit möglicherweise nicht, bis die Firmware erneut installiert wird. In seltenen Fällen kann die Einheit dauerhaft unbrauchbar bleiben.",
       "back_ok": "Original installieren",
-      "install_acepro": "Tag-Lesen installieren",
-      "hint_acepro": "Mit Community-Firmware liest diese ACE Pro auch die Tags von Bambu Lab, TigerTag und OpenSpool.",
+      "install_acepro": "Tag-Lesen installieren (Beta)",
+      "hint_acepro": "Beta, von uns nicht getestet. Mit Community-Firmware liest diese ACE Pro auch die Tags von Bambu Lab, TigerTag und OpenSpool.",
       "hint_acepro_other": "Diese Einheit hat schon Community-Firmware, die Tags anderer Marken liest. Sie bleibt, wie sie ist.",
-      "confirm_risk_acepro": "Das ist Community-Firmware: OpenCubic von Jupsi mit Ergänzungen von Godless50, nicht von Anycubic hergestellt oder unterstützt. Wir haben diese Installation nicht an einer eigenen ACE Pro getestet. Zurück zur Original-Firmware geht es nur mit einer eigenen Datei. Die Installation erfolgt auf eigene Gefahr. Nach einem unterbrochenen Update funktioniert die Einheit möglicherweise nicht, bis die Firmware erneut installiert wird. In seltenen Fällen kann die Einheit dauerhaft unbrauchbar bleiben.",
+      "confirm_risk_acepro": "Das ist eine Beta, die wir nicht an einer eigenen ACE Pro getestet haben. Es ist Community-Firmware: OpenCubic von Jupsi mit Ergänzungen von Godless50, nicht von Anycubic hergestellt oder unterstützt. Zurück zur Original-Firmware geht es nur mit einer eigenen Datei. Die Installation erfolgt auf eigene Gefahr. Nach einem unterbrochenen Update funktioniert die Einheit möglicherweise nicht, bis die Firmware erneut installiert wird. In seltenen Fällen kann die Einheit dauerhaft unbrauchbar bleiben.",
       "state_acepro_other": "Community-Firmware installiert"
     },
     "tags": {

@@ -2,9 +2,11 @@
 
 MultiAce Pro has its own version numbers, starting with 1.1. The releases before it were numbered 2.10.0 to 2.12.0, close to the numbers of multiACE. Those are older than 1.1. Each entry names the version of multiACE that it is based on. For the history of multiACE, see its [releases](https://github.com/decay71/multiACE/releases).
 
-## Unreleased
+## 1.2
 
-- **Tag reading for the first ACE Pro.** The page and the command line tool can install the community firmware CV1.3.871 (OpenCubic by Jupsi with additions by Godless50). The unit then reads Bambu Lab, TigerTag and OpenSpool tags by itself. It is never installed unasked. We tested it in simulation only, because we have no first ACE Pro. See [ACE Pro (first generation)](docs/ACE-FIRMWARE.md#ace-pro-first-generation).
+Based on multiACE 2.01.1 by decay71.
+
+- **Beta, not tested: tag reading for the first ACE Pro.** The page and the command line tool can install the community firmware CV1.3.871 (OpenCubic by Jupsi with additions by Godless50). The unit then reads Bambu Lab, TigerTag and OpenSpool tags by itself. It is never installed unasked. We have no first ACE Pro, so we tested it in simulation only. If you try it, please [tell us how it went](https://github.com/ArueDesign/MultiAcePro/issues/new?template=hardware_report.yml). See [ACE Pro (first generation)](docs/ACE-FIRMWARE.md#ace-pro-first-generation).
 - The dry run on the card of a single ACE Pro now says why a file cannot be used.
 
 ## 1.1

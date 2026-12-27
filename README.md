@@ -41,7 +41,7 @@ MultiAce Pro runs one to four ACE units with up to 16 spools and has a live page
 
 **How it was tested:** three real Bambu Lab spools (PLA Basic, PLA Matte and PLA Glow) on our own printer. Two timed inserts took 26 and 32 seconds.
 
-**Good to know:** The tag does not know how much filament is left. A refill needs its tag on the spool. During a print, a new spool is read when the print has ended. **The first ACE Pro** needs [community firmware](docs/ACE-FIRMWARE.md#ace-pro-first-generation) to read tags of other brands. The page can install it. We have not tried that on an ACE Pro ourselves.
+**Good to know:** The tag does not know how much filament is left. A refill needs its tag on the spool. During a print, a new spool is read when the print has ended. **The first ACE Pro** needs [community firmware](docs/ACE-FIRMWARE.md#ace-pro-first-generation) to read tags of other brands. The page can install it. This is a **beta that we have not tested** on an ACE Pro ourselves.
 
 ## Our pages on the printer's touchscreen
 
@@ -150,7 +150,7 @@ MultiAce Pro works with its own spool list or with [Spoolman](https://github.com
 | Anycubic ACE 2 Pro, ACE2-Open 1.1.60O | yes | all tags in the table above | yes, back to stock |
 | Anycubic ACE 2 Pro, stock firmware 1.1.31 | yes | Anycubic | yes, to ACE2-Open |
 | Anycubic ACE 2 Pro, [ace2k](https://github.com/tobecwb/ace2k) firmware | yes, driver is off by default | Anycubic, OpenSpool, Bambu Lab and Snapmaker, as in multiACE; the other formats in simulation only | no, install stock 1.1.31 first |
-| Anycubic ACE Pro (first generation), [community firmware](docs/ACE-FIRMWARE.md#ace-pro-first-generation) CV1.3.871 | yes | Anycubic, Bambu Lab, TigerTag and OpenSpool, as reported by other users; not tested by us | no, back to stock only with your own file |
+| Anycubic ACE Pro (first generation), [community firmware](docs/ACE-FIRMWARE.md#ace-pro-first-generation) CV1.3.871 | yes | Anycubic, Bambu Lab, TigerTag and OpenSpool, as reported by other users; **beta, not tested by us** | no, back to stock only with your own file |
 | Anycubic ACE Pro (first generation), stock firmware 1.3.856 or 1.3.863 | yes | Anycubic | yes, to CV1.3.871 |
 | Creality CFS Nano | yes, driver is off by default | no | no |
 

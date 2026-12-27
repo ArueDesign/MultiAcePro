@@ -1388,11 +1388,11 @@
       "confirm_back": "{units}: orijinal Anycubic yazılımı {target} kurulacak. Ünite bundan sonra Bambu Lab etiketlerini okuyamaz.",
       "confirm_risk_back": "Bu işlemin riski size aittir. Yarıda kalan bir kurulumdan sonra ünite, yazılım yeniden kurulana kadar çalışmayabilir. Nadir durumlarda ünite kalıcı olarak kullanılamaz hale gelebilir.",
       "back_ok": "Orijinali kur",
-      "install_acepro": "Etiket okumayı yükle",
+      "install_acepro": "Etiket okumayı yükle (beta)",
       "state_acepro_other": "Topluluk ürün yazılımı yüklü",
-      "hint_acepro": "Topluluk ürün yazılımıyla bu ACE Pro; Bambu Lab, TigerTag ve OpenSpool etiketlerini de okur.",
+      "hint_acepro": "Beta, tarafımızdan test edilmedi. Topluluk ürün yazılımıyla bu ACE Pro; Bambu Lab, TigerTag ve OpenSpool etiketlerini de okur.",
       "hint_acepro_other": "Bu ünitede diğer markaların etiketlerini okuyan bir topluluk ürün yazılımı zaten var. Olduğu gibi kalır.",
-      "confirm_risk_acepro": "Bu bir topluluk ürün yazılımıdır: Jupsi'nin OpenCubic yazılımı ve Godless50'nin ekleri. Anycubic tarafından yapılmamıştır ve desteklenmez. Bu yüklemeyi kendi ACE Pro ünitemizde denemedik. Orijinal yazılıma yalnızca sizin sağlayacağınız bir dosyayla dönülebilir. Yükleme riski size aittir. Yarıda kalan bir güncellemeden sonra ünite, yazılım yeniden yüklenene kadar çalışmayabilir. Nadir durumlarda ünite kalıcı olarak kullanılamaz hale gelebilir."
+      "confirm_risk_acepro": "Bu, kendi ACE Pro ünitemizde test etmediğimiz bir beta sürümüdür. Bu bir topluluk ürün yazılımıdır: Jupsi'nin OpenCubic yazılımı ve Godless50'nin ekleri. Anycubic tarafından yapılmamıştır ve desteklenmez. Orijinal yazılıma yalnızca sizin sağlayacağınız bir dosyayla dönülebilir. Yükleme riski size aittir. Yarıda kalan bir güncellemeden sonra ünite, yazılım yeniden yüklenene kadar çalışmayabilir. Nadir durumlarda ünite kalıcı olarak kullanılamaz hale gelebilir."
     },
     "tags": {
       "codes": "Etiket kodları",

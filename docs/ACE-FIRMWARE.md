@@ -204,11 +204,11 @@ With Anycubic's firmware, the first ACE Pro reads only Anycubic's own tags. With
 | Card number of the spool | no | only on request, with **Read tag**; from about one to several minutes (calculated, not measured) |
 
 > [!IMPORTANT]
-> We do not own a first ACE Pro. We tested this installation only in a simulation, with the real firmware file. The makers of [multiACE](https://github.com/decay71/multiACE) report that the same file and the same flasher worked on their ACE Pro units, there and back.
+> **This is a beta and not tested on a real unit by us.** We do not own a first ACE Pro. We tested this installation only in a simulation, with the real firmware file. The makers of [multiACE](https://github.com/decay71/multiACE) report that the same file and the same flasher worked on their ACE Pro units, there and back.
 
 CV1.3.871 is [OpenCubic](https://github.com/Jupsi/OpenCubic) by Jupsi with [additions by Godless50](https://github.com/Godless50/ACE-PRO-v1.-NFC-UID). Anycubic does not make or support it, and installing it may end the warranty of the unit. You install it at your own risk. In rare cases a unit can stay unusable for good.
 
-**Install it.** Read [Before you start](#before-you-start) first. Then open **Devices**. In the card **ACE firmware**, press **Install tag reading** in the row of the unit. On the command line, for unit 1:
+**Install it.** Read [Before you start](#before-you-start) first. Then open **Devices**. In the card **ACE firmware**, press **Install tag reading (beta)** in the row of the unit. On the command line, for unit 1:
 
 ```sh
 python3 /home/lava/multiace_web/tools/ace_firmware.py --update --ace 1
@@ -229,7 +229,7 @@ The button **Update ACE firmware** and the install line never change an ACE Pro.
 - Two spools of the same kind cannot be told apart, because the unit does not report the number of the card.
 - Writing tags is not possible with this unit.
 
-**Without internet access.** Get `ACE_V1.3.863_tunnel_ops.bin` from [Godless50's repository](https://github.com/Godless50/ACE-PRO-v1.-NFC-UID). Press **Update firmware** on the card of the unit, choose **Local firmware file** and select the file. Then press **Install tag reading** in the card **ACE firmware**.
+**Without internet access.** Get `ACE_V1.3.863_tunnel_ops.bin` from [Godless50's repository](https://github.com/Godless50/ACE-PRO-v1.-NFC-UID). Press **Update firmware** on the card of the unit, choose **Local firmware file** and select the file. Then press **Install tag reading (beta)** in the card **ACE firmware**.
 
 **Go back.** We do not host or link to Anycubic's firmware. You need your own copy of `ACE_V1.3.863_20250518.bin`. Open **Devices**, press **Update firmware** on the card of the unit, choose **Local firmware file**, select the file and press **Flash…**.
 

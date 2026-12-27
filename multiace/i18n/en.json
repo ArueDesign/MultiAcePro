@@ -1402,10 +1402,10 @@
       "confirm_back": "{units}: the original Anycubic firmware {target} will be installed. The unit can then no longer read Bambu Lab tags.",
       "confirm_risk_back": "You do this at your own risk. After an interrupted installation the unit may stop working until the firmware is installed again. In rare cases the unit can stay unusable for good.",
       "back_ok": "Install original",
-      "install_acepro": "Install tag reading",
-      "hint_acepro": "With community firmware this ACE Pro also reads the tags of Bambu Lab, TigerTag and OpenSpool.",
+      "install_acepro": "Install tag reading (beta)",
+      "hint_acepro": "Beta, not tested by us. With community firmware this ACE Pro also reads the tags of Bambu Lab, TigerTag and OpenSpool.",
       "hint_acepro_other": "This unit already has community firmware that reads the tags of other brands. It stays as it is.",
-      "confirm_risk_acepro": "This is community firmware: OpenCubic by Jupsi with additions by Godless50, not made or supported by Anycubic. We have not tested this installation on an ACE Pro of our own. The original firmware goes back only with a file that you supply. You install it at your own risk. After an interrupted update the unit may stop working until the firmware is installed again. In rare cases the unit can stay unusable for good.",
+      "confirm_risk_acepro": "This is a beta that we have not tested on an ACE Pro of our own. It is community firmware: OpenCubic by Jupsi with additions by Godless50, not made or supported by Anycubic. The original firmware goes back only with a file that you supply. You install it at your own risk. After an interrupted update the unit may stop working until the firmware is installed again. In rare cases the unit can stay unusable for good.",
       "state_acepro_other": "Community firmware installed"
     },
     "tags": {

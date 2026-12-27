@@ -597,10 +597,10 @@
       "confirm_back": "{units}：将安装 Anycubic 原厂固件 {target}。之后该设备无法再读取 Bambu Lab 标签。",
       "confirm_risk_back": "此操作风险由您自行承担。如果安装中断，设备可能无法工作，直到重新安装固件。在极少数情况下，设备可能永久无法使用。",
       "back_ok": "安装原厂固件",
-      "install_acepro": "安装标签读取功能",
-      "hint_acepro": "安装社区固件后，这台 ACE Pro 也能读取 Bambu Lab、TigerTag 和 OpenSpool 标签。",
+      "install_acepro": "安装标签读取功能（测试版）",
+      "hint_acepro": "测试版，我们尚未测试。安装社区固件后，这台 ACE Pro 也能读取 Bambu Lab、TigerTag 和 OpenSpool 标签。",
       "hint_acepro_other": "此设备已安装可读取其他品牌标签的社区固件，将保持不变。",
-      "confirm_risk_acepro": "这是社区固件：Jupsi 的 OpenCubic，并包含 Godless50 的补充，并非由 Anycubic 制作或支持。我们没有在自己的 ACE Pro 上测试过此安装。恢复原厂固件需要您自己提供文件。安装风险由您自行承担。如果更新中断，设备可能无法工作，直到重新安装固件。在极少数情况下，设备可能永久无法使用。",
+      "confirm_risk_acepro": "这是测试版，我们没有在自己的 ACE Pro 上测试过。这是社区固件：Jupsi 的 OpenCubic，并包含 Godless50 的补充，并非由 Anycubic 制作或支持。恢复原厂固件需要您自己提供文件。安装风险由您自行承担。如果更新中断，设备可能无法工作，直到重新安装固件。在极少数情况下，设备可能永久无法使用。",
       "state_acepro_other": "已安装社区固件"
     },
     "tags": {

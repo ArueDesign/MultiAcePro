@@ -165,8 +165,8 @@ def pro_hint(ov):
             if is_pro(u) and u["state"] == "can_update"]
     if todo:
         print("Unit %s: an ACE Pro reads the tags of Bambu Lab, TigerTag and "
-              "OpenSpool with community firmware. It is not installed "
-              "unasked. Use the page (Devices, ACE firmware), or this tool "
+              "OpenSpool with community firmware. This is a beta, not "
+              "tested by us. It is not installed unasked. Use the page (Devices, ACE firmware), or this tool "
               "with --update --ace %d."
               % (", ".join(map(str, todo)), todo[0]))
 
@@ -279,12 +279,12 @@ def run(args):
             print("Do not cut the power of the printer or of an ACE, and do "
                   "not start a print until this is done.")
             if any(is_pro(u) for _, u in chosen):
-                print("The firmware for the ACE Pro is community firmware: "
+                print("This is a beta that we have not tested on an ACE "
+                      "Pro of our own. The firmware is community firmware: "
                       "OpenCubic by Jupsi with additions by Godless50, not "
                       "from Anycubic. It may end the warranty of the unit. "
-                      "We have not tested this installation on an ACE Pro of "
-                      "our own. The original firmware goes back only with a "
-                      "file that you supply.")
+                      "The original firmware goes back only with a file that "
+                      "you supply.")
             if not args.stock and not all(is_pro(u) for _, u in chosen):
                 print("ACE2-Open is community firmware by Simon-CR, not from "
                       "Anycubic. It may end the warranty of the unit.")
